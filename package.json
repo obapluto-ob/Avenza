@@ -1,0 +1,20 @@
+{
+  "name": "earngrid",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace=apps/web",
+    "dev:api": "npm run dev --workspace=apps/api",
+    "build:web": "npm run build --workspace=apps/web",
+    "dev": "concurrently -k -n API,WEB \"npm run dev:api\" \"npm run dev:web\""
+  },
+  "allowScripts": {
+    "esbuild": true
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7"
+  }
+}
