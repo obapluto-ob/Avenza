@@ -6,7 +6,7 @@ import cookieParser from 'cookie-parser';
 
 import { pool, testDatabaseConnection } from './db.js';
 import authRouter from './routes/auth.js';
-
+import sessionRouter from './routes/session.js';
 const app = express();
 
 const PORT = Number(process.env.PORT) || 5000;
@@ -57,6 +57,10 @@ app.get('/api/health/database', async (_req, res) => {
 
 // Authentication routes
 app.use('/api/auth', authRouter);
+
+
+// Session management routes
+app.use('/api/auth', sessionRouter);
 
 // Unknown routes
 app.use((_req, res) => {
