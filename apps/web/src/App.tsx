@@ -1,11 +1,14 @@
 import { useState } from 'react';
+
 import CookieConsent from './components/cookie-consent/CookieConsent';
+
 import {
   BrowserRouter,
   Link,
   Navigate,
   Route,
-  Routes
+  Routes,
+  useNavigate
 } from 'react-router-dom';
 
 import {
@@ -31,6 +34,10 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 
 import './App.css';
+
+import SurveyProfile from './features/eligibility/components/SurveyProfile';
+
+import RequireAuth from './features/auth/components/RequireAuth';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -274,6 +281,7 @@ function AuthLayout({ children }: { children: React.ReactNode }) {
 
         <footer className="av-footer">
           <span>© 2026 Avenza</span>
+
           <span>
             <ShieldCheck size={15} /> Secure account access
           </span>
@@ -496,7 +504,7 @@ function IdentityStep({
             placeholder="e.g. Alex Morgan"
             value={displayName}
             maxLength={60}
-            onChange={(e) => setDisplayName(e.target.value)}
+            onChange={(event) => setDisplayName(event.target.value)}
           />
 
           <small>Your name as it appears on Avenza.</small>
@@ -513,9 +521,9 @@ function IdentityStep({
               placeholder="choose_username"
               value={username}
               maxLength={24}
-              onChange={(e) =>
+              onChange={(event) =>
                 setUsername(
-                  e.target.value
+                  event.target.value
                     .toLowerCase()
                     .replace(/[^a-z0-9_]/g, '')
                 )
@@ -683,6 +691,7 @@ function PasskeyStep({
           transition={{ delay: 0.15 }}
         >
           <LockKeyhole size={20} />
+
           <span>
             <strong>Protected by your device</strong>
             <small>
@@ -697,6 +706,7 @@ function PasskeyStep({
           transition={{ delay: 0.3 }}
         >
           <ShieldCheck size={20} />
+
           <span>
             <strong>No password required</strong>
             <small>
@@ -746,7 +756,13 @@ function PasskeyStep({
   );
 }
 
-function SuccessStep({ account }: { account: Account }) {
+function SuccessStep({
+  account,
+  onContinue
+}: {
+  account: Account;
+  onContinue: () => void;
+}) {
   return (
     <motion.div
       className="av-step av-enter av-success"
@@ -831,11 +847,9 @@ function SuccessStep({ account }: { account: Account }) {
         className="av-primary"
         whileHover={{ scale: 1.025, y: -2 }}
         whileTap={{ scale: 0.97 }}
-        onClick={() => {
-          window.location.href = '/';
-        }}
+        onClick={onContinue}
       >
-        Enter Avenza <ArrowRight size={19} />
+        Continue to Avenza <ArrowRight size={19} />
       </motion.button>
 
       <p className="av-success-note">
@@ -846,6 +860,8 @@ function SuccessStep({ account }: { account: Account }) {
 }
 
 function Register() {
+  const navigate = useNavigate();
+
   const [step, setStep] = useState(1);
 
   const [username, setUsername] = useState('');
@@ -1002,7 +1018,10 @@ function Register() {
             )}
 
             {step === 4 && account && (
-              <SuccessStep account={account} />
+              <SuccessStep
+                account={account}
+                onContinue={() => navigate('/survey-profile')}
+              />
             )}
           </motion.div>
         </AnimatePresence>
@@ -1012,6 +1031,8 @@ function Register() {
 }
 
 function Login() {
+  const navigate = useNavigate();
+
   const [username, setUsername] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -1092,6 +1113,8 @@ function Login() {
       }
 
       setAccount(result.user);
+
+      navigate('/survey-profile');
 
     } catch (err) {
       if (err instanceof Error) {
@@ -1243,11 +1266,13 @@ function Login() {
 function AppRoutes() {
   return (
     <Routes>
+      {/* Default route */}
       <Route
         path="/"
         element={<Navigate to="/register" replace />}
       />
 
+      {/* Public authentication routes */}
       <Route
         path="/register"
         element={<Register />}
@@ -1257,7 +1282,16 @@ function AppRoutes() {
         path="/login"
         element={<Login />}
       />
-
+      {/* Protected application routes */}
+      <Route
+        path="/survey-profile"
+        element={
+          <RequireAuth>
+            <SurveyProfile />
+          </RequireAuth>
+        }
+      />
+      {/*Unknown routes */}
       <Route
         path="*"
         element={<Navigate to="/register" replace />}

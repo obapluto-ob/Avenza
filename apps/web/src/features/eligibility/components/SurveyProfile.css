@@ -1,0 +1,128 @@
+.survey-profile {
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 32px;
+  color: #f8fafc;
+  background: #111827;
+  border: 1px solid rgba(148, 163, 184, 0.15);
+  border-radius: 20px;
+}
+
+.survey-profile header {
+  margin-bottom: 28px;
+}
+
+.survey-profile h1 {
+  margin: 0 0 10px;
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.survey-profile header p {
+  color: #94a3b8;
+  line-height: 1.6;
+}
+
+.survey-profile form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.survey-profile form > label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.survey-profile input[type="number"],
+.survey-profile select {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 14px;
+  color: #f8fafc;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  outline: none;
+}
+
+.survey-profile input:focus,
+.survey-profile select:focus {
+  border-color: #818cf8;
+  box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.15);
+}
+
+.survey-consent {
+  margin-top: 14px;
+  padding: 20px;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+}
+
+.survey-consent h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+.survey-consent p {
+  color: #cbd5e1;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.survey-consent label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 16px;
+  color: #e2e8f0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.survey-consent input {
+  margin-top: 3px;
+  accent-color: #818cf8;
+}
+
+.survey-profile button {
+  min-height: 48px;
+  padding: 12px 18px;
+  color: white;
+  background: linear-gradient(135deg, #6366f1, #7c3aed);
+  border: none;
+  border-radius: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.survey-profile button:hover {
+  opacity: 0.9;
+  transform: translateY(-1px);
+}
+
+.survey-profile button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.survey-profile > button {
+  width: 100%;
+  margin-top: 16px;
+  color: #fecaca;
+  background: #451a1a;
+}
+
+@media (max-width: 600px) {
+  .survey-profile {
+    padding: 22px 16px;
+    border-radius: 14px;
+  }
+
+  .survey-profile h1 {
+    font-size: 23px;
+  }
+}

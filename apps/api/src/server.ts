@@ -7,6 +7,8 @@ import cookieParser from 'cookie-parser';
 import { pool, testDatabaseConnection } from './db.js';
 import authRouter from './routes/auth.js';
 import sessionRouter from './routes/session.js';
+import mypinioRouter from './routes/mypinio.js';
+import surveyProfileRouter from './routes/survey-profile.js';
 const app = express();
 
 const PORT = Number(process.env.PORT) || 5000;
@@ -58,6 +60,9 @@ app.get('/api/health/database', async (_req, res) => {
 // Authentication routes
 app.use('/api/auth', authRouter);
 
+// MyPinio survey routes
+app.use('/api/mypinio', mypinioRouter);
+app.use('/api/survey-profile', surveyProfileRouter);
 
 // Session management routes
 app.use('/api/auth', sessionRouter);
