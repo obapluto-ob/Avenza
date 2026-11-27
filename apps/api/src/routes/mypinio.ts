@@ -4,11 +4,34 @@ import { pool } from '../db.js';
 import requireAuth from '../middleware/requireAuth.js';
 import { fetchMyPinioSurveys } from '../integrations/mypinio/client.js';
 import { z } from 'zod';
+import verifyCountry from '../middleware/verifyCountry.js';
 
 const router = Router();
 
-router.get('/offers', requireAuth, async (_req, res) => {
+const MYPINIO_COUNTRY_LOCALES: Record<string, string> = {
+  KE: 'en-KE',
+  US: 'en-US',
+  GB: 'en-GB',
+  CA: 'en-CA',
+  ZA: 'en-ZA',
+  AU: 'en-AU'
+};
+
+router.get('/offers', verifyCountry, requireAuth, async (_req, res) => {
   const userId = res.locals.userId;
+
+const country = res.locals.country as string;
+const locale = MYPINIO_COUNTRY_LOCALES[country];
+
+if (!locale) {
+  res.status(200).json({
+    success: true,
+    offers: [],
+    message: 'Surveys are not currently available in your country.'
+  });
+  return;
+}
+
 
   try {
     const profileResult = await pool.query(
@@ -38,8 +61,8 @@ router.get('/offers', requireAuth, async (_req, res) => {
         age: profile.age,
         gender: profile.gender
       },
-      country: 'KE',
-      locale: 'en-KE'
+      country,
+      locale
     });
 
     if (surveyResponse.requestStatus !== 'true') {
@@ -85,13 +108,15 @@ router.get('/offers', requireAuth, async (_req, res) => {
           response_metadata
         )
         VALUES (
-          $1, $2, 'mypinio', $3, 'KE', 'en-KE',
-          $4, $5, $6, $7::jsonb
-        )`,
+  $1, $2, 'mypinio', $3, $4, $5,
+  $6, $7, $8, $9::jsonb
+)`,
         [
           requestId,
           userId,
           process.env.MYPINIO_APP_ID,
+          country,
+          locale,
           rewardUnitName,
           surveys.length > 0,
           surveys.length,
@@ -222,7 +247,7 @@ savedOffers.push({
 });
 
 // Start one survey using its private MyPinio identifier.
-router.post('/offers/:offerId/start', requireAuth, async (req, res) => {
+router.post('/offers/:offerId/start', verifyCountry, requireAuth, async (req, res) => {
   const userId = res.locals.userId;
 
   const validation = z.string().uuid().safeParse(req.params.offerId);
@@ -245,6 +270,8 @@ router.post('/offers/:offerId/start', requireAuth, async (req, res) => {
      o.publisher_cpi_usd,
      o.user_reward_amount,
      o.reward_unit_name,
+     r.country,
+     r.locale,
      p.age,
      p.gender
    FROM public.survey_offers o
@@ -271,6 +298,16 @@ router.post('/offers/:offerId/start', requireAuth, async (req, res) => {
 
     const offer = offerResult.rows[0];
 
+    const currentCountry = res.locals.country as string;
+
+if (currentCountry !== offer.country) {
+  res.status(403).json({
+    success: false,
+    message: 'Your country could not be verified for this survey. Please refresh your opportunities.'
+  });
+  return;
+}
+
     // Create a unique provider tracking reference for this click.
     const subId1 = randomUUID();
 
@@ -281,8 +318,8 @@ router.post('/offers/:offerId/start', requireAuth, async (req, res) => {
         age: offer.age,
         gender: offer.gender
       },
-      country: 'KE',
-      locale: 'en-KE',
+      country: offer.country,
+      locale: offer.locale,
       surveyId: offer.provider_survey_id,
       subId1
     });
