@@ -39,6 +39,8 @@ import SurveyProfile from './features/eligibility/components/SurveyProfile';
 
 import RequireAuth from './features/auth/components/RequireAuth';
 
+import Opportunities from './features/opportunities/Opportunities';
+
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
 type Account = {
@@ -1291,6 +1293,15 @@ function AppRoutes() {
           </RequireAuth>
         }
       />
+      <Route
+  path="/opportunities"
+  element={
+    <RequireAuth>
+      <Opportunities />
+    </RequireAuth>
+  }
+/>
+
       {/*Unknown routes */}
       <Route
         path="*"
