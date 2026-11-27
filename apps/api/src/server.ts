@@ -5,14 +5,23 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 
 import { pool, testDatabaseConnection } from './db.js';
+
 import authRouter from './routes/auth.js';
 import sessionRouter from './routes/session.js';
 import mypinioRouter from './routes/mypinio.js';
 import surveyProfileRouter from './routes/survey-profile.js';
+import mypinioCallbacksRouter from './routes/mypinio-callbacks.js';
+import adminRouter from './routes/admin.js';
+import mypinioPostbackRouter from './routes/mypinio-postback.js';
+
 const app = express();
 
 const PORT = Number(process.env.PORT) || 5000;
 const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
+
+// =========================================================
+// SECURITY MIDDLEWARE
+// =========================================================
 
 app.use(helmet());
 
@@ -21,10 +30,22 @@ app.use(cors({
   credentials: true
 }));
 
+// Preserve raw body for MyPinio postback signature verification.
+app.use(
+  '/api/integrations/mypinio/postback',
+  express.raw({
+    type: 'application/json',
+    limit: '1mb'
+  })
+);
+
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
-// Health check
+// =========================================================
+// HEALTH CHECKS
+// =========================================================
+
 app.get('/api/health', (_req, res) => {
   res.status(200).json({
     success: true,
@@ -34,7 +55,6 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// Database health check
 app.get('/api/health/database', async (_req, res) => {
   try {
     const result = await pool.query(
@@ -57,17 +77,37 @@ app.get('/api/health/database', async (_req, res) => {
   }
 });
 
-// Authentication routes
+// =========================================================
+// AUTHENTICATION ROUTES
+// =========================================================
+
 app.use('/api/auth', authRouter);
-
-// MyPinio survey routes
-app.use('/api/mypinio', mypinioRouter);
-app.use('/api/survey-profile', surveyProfileRouter);
-
-// Session management routes
 app.use('/api/auth', sessionRouter);
 
-// Unknown routes
+// =========================================================
+// MYPINIO ROUTES
+// =========================================================
+
+app.use('/api/mypinio', mypinioRouter);
+
+app.use(
+  '/api/integrations/mypinio',
+  mypinioCallbacksRouter
+);
+
+app.use('/api/survey-profile', surveyProfileRouter);
+app.use('/api/integrations/mypinio', mypinioPostbackRouter);
+
+// =========================================================
+// ADMINISTRATOR ROUTES
+// =========================================================
+
+app.use('/api/admin', adminRouter);
+
+// =========================================================
+// UNKNOWN ROUTES
+// =========================================================
+
 app.use((_req, res) => {
   res.status(404).json({
     success: false,
@@ -75,7 +115,10 @@ app.use((_req, res) => {
   });
 });
 
-// Start server after database connection succeeds
+// =========================================================
+// START SERVER
+// =========================================================
+
 async function startServer() {
   try {
     await testDatabaseConnection();

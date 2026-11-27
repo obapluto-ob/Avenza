@@ -1,50 +1,85 @@
+.survey-profile-page {
+  min-height: 100vh;
+  width: 100%;
+  padding: 60px 20px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background:
+    radial-gradient(ellipse at top left, rgba(99, 102, 241, 0.16), transparent 45%),
+    radial-gradient(ellipse at bottom right, rgba(124, 58, 237, 0.13), transparent 40%),
+    #080d1b;
+}
+
 .survey-profile {
   width: 100%;
-  max-width: 680px;
-  margin: 0 auto;
-  padding: 32px;
+  max-width: 620px;
+  padding: 38px;
   color: #f8fafc;
-  background: #111827;
-  border: 1px solid rgba(148, 163, 184, 0.15);
-  border-radius: 20px;
+  background: rgba(17, 24, 39, 0.96);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 22px;
+  box-shadow: 0 25px 80px rgba(0, 0, 0, 0.35);
 }
 
 .survey-profile header {
-  margin-bottom: 28px;
+  margin-bottom: 30px;
+}
+
+.survey-profile header::before {
+  content: "AVENZA  /  ACCOUNT SETUP";
+  display: inline-block;
+  margin-bottom: 18px;
+  color: #a5b4fc;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
 }
 
 .survey-profile h1 {
-  margin: 0 0 10px;
-  font-size: 28px;
-  font-weight: 700;
+  margin: 0 0 12px;
+  font-size: clamp(25px, 5vw, 32px);
+  font-weight: 750;
+  letter-spacing: -1px;
 }
 
 .survey-profile header p {
+  margin: 0;
   color: #94a3b8;
-  line-height: 1.6;
+  font-size: 14px;
+  line-height: 1.8;
 }
 
 .survey-profile form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .survey-profile form > label {
-  font-size: 14px;
-  font-weight: 600;
+  margin-top: 8px;
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 650;
 }
 
 .survey-profile input[type="number"],
 .survey-profile select {
   width: 100%;
-  min-height: 48px;
-  padding: 12px 14px;
+  min-height: 52px;
+  padding: 13px 15px;
   color: #f8fafc;
-  background: #1e293b;
+  background: #0b1222;
   border: 1px solid #334155;
-  border-radius: 10px;
+  border-radius: 11px;
   outline: none;
+  font-size: 14px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.survey-profile select option {
+  color: #f8fafc;
+  background: #111827;
 }
 
 .survey-profile input:focus,
@@ -54,75 +89,90 @@
 }
 
 .survey-consent {
-  margin-top: 14px;
-  padding: 20px;
-  background: #1e293b;
+  margin-top: 18px;
+  padding: 22px;
+  background: rgba(30, 41, 59, 0.65);
   border: 1px solid #334155;
-  border-radius: 12px;
+  border-radius: 14px;
 }
 
 .survey-consent h3 {
-  margin: 0 0 10px;
+  margin: 0 0 12px;
+  color: #f8fafc;
   font-size: 16px;
 }
 
 .survey-consent p {
-  color: #cbd5e1;
-  font-size: 14px;
-  line-height: 1.7;
+  margin: 0;
+  color: #aebbd0;
+  font-size: 13px;
+  line-height: 1.8;
 }
 
 .survey-consent label {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  margin-top: 16px;
+  gap: 12px;
+  margin-top: 18px;
   color: #e2e8f0;
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.7;
+  cursor: pointer;
 }
 
 .survey-consent input {
+  flex-shrink: 0;
+  width: 17px;
+  height: 17px;
   margin-top: 3px;
   accent-color: #818cf8;
 }
 
 .survey-profile button {
-  min-height: 48px;
-  padding: 12px 18px;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 12px;
+  padding: 14px 18px;
   color: white;
-  background: linear-gradient(135deg, #6366f1, #7c3aed);
+  background: linear-gradient(110deg, #6366f1, #7c3aed);
   border: none;
-  border-radius: 10px;
-  font-weight: 600;
+  border-radius: 11px;
+  font-size: 14px;
+  font-weight: 700;
   cursor: pointer;
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition: transform 0.2s, box-shadow 0.2s;
 }
 
 .survey-profile button:hover {
-  opacity: 0.9;
-  transform: translateY(-1px);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 30px rgba(99, 102, 241, 0.25);
 }
 
 .survey-profile button:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
+  transform: none;
 }
 
 .survey-profile > button {
-  width: 100%;
-  margin-top: 16px;
-  color: #fecaca;
-  background: #451a1a;
+  color: #fca5a5;
+  background: rgba(127, 29, 29, 0.25);
+  border: 1px solid rgba(248, 113, 113, 0.2);
 }
 
 @media (max-width: 600px) {
-  .survey-profile {
-    padding: 22px 16px;
-    border-radius: 14px;
+  .survey-profile-page {
+    min-height: 100vh;
+    padding: 25px 14px;
+    align-items: flex-start;
   }
 
-  .survey-profile h1 {
-    font-size: 23px;
+  .survey-profile {
+    padding: 25px 19px;
+    border-radius: 17px;
+  }
+
+  .survey-consent {
+    padding: 17px;
   }
 }
