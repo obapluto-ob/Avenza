@@ -23,19 +23,54 @@ class PermanentPostbackError extends Error {
 // INPUT VALIDATION
 // =========================================================
 
+// Offerwall.GG supports macro aliases in the postback URL.
+// When a publisher configures {subid}, {reward}, {txid}, {hash} etc.
+// the provider sends those exact names instead of the canonical ones.
+// Normalize all known aliases to canonical names before validation.
+function normalizeAliases(
+  raw: Record<string, unknown>
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...raw };
+
+  // userId aliases
+  if (!out.userId) out.userId = out.subId ?? out.subid ?? out.user_id;
+
+  // transactionId aliases
+  if (!out.transactionId) {
+    out.transactionId = out.transId ?? out.trans_id ?? out.txid ?? out.txId;
+  }
+
+  // currencyAmount aliases
+  if (!out.currencyAmount) {
+    out.currencyAmount = out.reward ?? out.amount ?? out.points;
+  }
+
+  // signature aliases
+  if (!out.signature) out.signature = out.sig ?? out.hash;
+
+  // offerId aliases
+  if (!out.offerId) out.offerId = out.offer_id;
+
+  return out;
+}
+
 const postbackSchema = z.object({
   userId: z.string().min(1).max(200),
   transactionId: z.string().min(1).max(200),
-  offerId: z.string().min(1).max(200),
-  offerName: z.string().min(1).max(500),
-  goalId: z.string().max(200),
+  // offerId and offerName may be absent in alias-only postback URLs
+  offerId: z.string().max(200).optional().default(''),
+  offerName: z.string().max(500).optional().default(''),
+  goalId: z.string().max(200).optional().default(''),
   currencyAmount: z.string().regex(/^-?\d+(\.\d+)?$/).max(40),
-  currencyName: z.string().min(1).max(50),
-  payoutUsd: z.string().regex(/^-?\d+(\.\d+)?$/).max(40),
-  status: z.enum(['credited', 'reversed']),
+  currencyName: z.string().max(50).optional().default(''),
+  // payoutUsd may be absent in minimal alias postback URLs
+  payoutUsd: z.string().regex(/^-?\d+(\.\d+)?$/).max(40).optional().default('0'),
+  status: z.enum(['credited', 'reversed']).optional().default('credited'),
   test: z.string().optional().default('0'),
-  timestamp: z.string().regex(/^\d+$/).max(20),
-  signature: z.string().regex(/^[a-f0-9]{64}$/i)
+  // timestamp may be absent in minimal alias postback URLs
+  timestamp: z.string().regex(/^\d+$/).max(20).optional().default('0'),
+  // Accept both 64-char HMAC-SHA256 and 32-char MD5 (legacy alias {hash})
+  signature: z.string().regex(/^[a-f0-9]{32,64}$/i)
 });
 
 type PostbackData = z.infer<typeof postbackSchema>;
@@ -46,7 +81,8 @@ type PostbackData = z.infer<typeof postbackSchema>;
 
 function extractParams(req: Request): Record<string, unknown> {
   // Support both GET query params and POST form-urlencoded.
-  return req.method === 'GET' ? req.query : req.body;
+  const raw = req.method === 'GET' ? req.query : req.body;
+  return normalizeAliases(raw as Record<string, unknown>);
 }
 
 function sendError(res: Response, status: number, message: string): void {
@@ -304,6 +340,10 @@ async function handlePostback(
   const parsed = postbackSchema.safeParse(raw);
 
   if (!parsed.success) {
+    console.error(
+      'Offerwall postback validation failed:',
+      parsed.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join(', ')
+    );
     sendError(res, 400, 'Invalid postback parameters.');
     return;
   }
@@ -401,13 +441,8 @@ async function handlePostback(
     await client.query('COMMIT');
 
     if (insertResult.rows.length === 0) {
-      // Duplicate delivery — already stored and processed.
-      res.status(200).json({
-        success: true,
-        received: true,
-        processed: true,
-        message: 'Duplicate postback acknowledged.'
-      });
+      // Duplicate delivery — idempotent acknowledgement.
+      res.status(200).send('OK');
       return;
     }
 
@@ -444,12 +479,8 @@ async function handlePostback(
     await processStoredEvent(processingClient, storedEventId);
     await processingClient.query('COMMIT');
 
-    res.status(200).json({
-      success: true,
-      received: true,
-      processed: true,
-      message: 'Postback received and processed.'
-    });
+    // Offerwall.GG accepts any 2xx, or a body of "OK" or "1".
+    res.status(200).send('OK');
   } catch (error) {
     try { await processingClient.query('ROLLBACK'); } catch { /* ignore */ }
 
@@ -469,26 +500,17 @@ async function handlePostback(
           [storedEventId, message.slice(0, 1000)]
         );
 
-        res.status(200).json({
-          success: true,
-          received: true,
-          processed: false,
-          message: 'Event recorded but rejected during validation.'
-        });
+        // Still 200 — event is durably recorded, permanent failure noted.
+        res.status(200).send('OK');
       } catch {
-        sendError(res, 503, 'Postback processing failed. Please retry.');
+        res.status(503).send('RETRY');
       }
 
       return;
     }
 
-    // Transient failure — keep pending for retry.
-    res.status(503).json({
-      success: false,
-      received: true,
-      processed: false,
-      message: 'Temporary processing failure. Please retry.'
-    });
+    // Transient failure — tell provider to retry.
+    res.status(503).send('RETRY');
   } finally {
     processingClient.release();
   }

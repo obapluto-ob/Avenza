@@ -24,7 +24,7 @@ export function verifyOfferwallSignature(
 
   if (
     typeof params.signature !== 'string' ||
-    !/^[a-f0-9]{64}$/i.test(params.signature)
+    !/^[a-f0-9]{32,64}$/i.test(params.signature)
   ) {
     return false;
   }
