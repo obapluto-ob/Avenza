@@ -1,42 +1,54 @@
 # Avenza
 
-Avenza is a web application currently under active development. The repository contains a React frontend and an Express API, with PostgreSQL-backed authentication infrastructure and WebAuthn passkey registration and login.
+Avenza is a rewards platform that connects users in Kenya and East Africa with paid survey and offer opportunities. Users earn virtual currency by completing surveys from research providers and offers from the integrated offerwall, then withdraw earnings via M-Pesa.
 
-> **Project status:** Development / pre-release. Authentication and deployment are still being completed. Do not treat this repository as a production-ready service.
+> **Status:** Active development. Not yet open for public registration.
+
+## What it does
+
+- Passwordless account creation and sign-in using passkeys (WebAuthn)
+- Survey opportunities via MyPinio research panel
+- Offer opportunities via Offerwall.GG
+- Wallet with full transaction history
+- M-Pesa withdrawal requests
+- Country-aware opportunity display — all opportunities shown, region availability indicated per card
+- Account recovery via one-time recovery codes
 
 ## Architecture
 
-The project is organized as an npm workspaces monorepo:
+npm workspaces monorepo:
 
-- `apps/web` — React 19, TypeScript, Vite, React Router, and the WebAuthn browser client.
-- `apps/api` — Express 5, TypeScript, PostgreSQL, and the WebAuthn server implementation.
-- `apps/api/src/database/migrations` — ordered SQL database migrations.
+- `apps/web` — React 19, TypeScript, Vite, React Router
+- `apps/api` — Express 5, TypeScript, PostgreSQL
+- `apps/api/src/database/migrations` — ordered SQL migrations (001–013)
 
-## Technology
+## Tech stack
 
-**Frontend:** React, TypeScript, Vite, React Router, GSAP, Motion, Rive, Lucide React.
+**Frontend:** React, TypeScript, Vite, React Router, Motion, Lucide React
 
-**Backend:** Node.js, Express, TypeScript, PostgreSQL, `pg`, Zod, Helmet, CORS, cookie-parser, express-rate-limit.
+**Backend:** Node.js, Express, TypeScript, PostgreSQL, Zod, Helmet, CORS, express-rate-limit
 
-**Authentication:** WebAuthn / passkeys using SimpleWebAuthn.
+**Auth:** WebAuthn passkeys via SimpleWebAuthn. No passwords stored.
+
+**Integrations:** MyPinio (surveys), Offerwall.GG (offers)
+
+**Deployment:** Vercel (frontend), Render (API), Neon/Supabase (PostgreSQL)
 
 ## Requirements
 
-- Node.js compatible with the versions specified by the project dependencies.
-- npm.
-- PostgreSQL.
+- Node.js 20+
+- npm
+- PostgreSQL 15+
 
-## Getting started
+## Local setup
 
-Clone the repository and install dependencies from the repository root:
+Install dependencies from the repo root:
 
 ```bash
-git clone https://github.com/obapluto-ob/Avenza.git
-cd Avenza
 npm install
 ```
 
-Create `apps/api/.env` with the required backend configuration:
+Create `apps/api/.env`:
 
 ```dotenv
 NODE_ENV=development
@@ -46,81 +58,96 @@ CLIENT_URL=http://localhost:5173
 PGHOST=127.0.0.1
 PGPORT=5432
 PGDATABASE=avenza_db
-PGUSER=your_database_user
-PGPASSWORD=your_database_password
+PGUSER=your_db_user
+PGPASSWORD=your_db_password
 
 WEBAUTHN_RP_NAME=Avenza
 WEBAUTHN_RP_ID=localhost
 WEBAUTHN_ORIGIN=http://localhost:5173
+
+MYPINIO_API_KEY=your_key
+MYPINIO_APP_ID=your_app_id
+
+OFFERWALL_APP_ID=your_app_id
+OFFERWALL_SECRET_KEY=your_secret
 ```
 
-Use your own local PostgreSQL credentials. Never commit `.env` files or place real credentials in documentation.
-
-Create the database and ensure the configured PostgreSQL role has the necessary permissions. Apply the database migrations:
+Apply migrations:
 
 ```bash
 npm run db:migrate --workspace=apps/api
 ```
 
-## Run locally
-
-From the repository root, start both development servers:
+## Running locally
 
 ```bash
 npm run dev
 ```
 
-Or start them separately:
-
-```bash
-npm run dev:api
-npm run dev:web
-```
-
-The default local development addresses are:
-
 - Frontend: `http://localhost:5173`
 - API: `http://localhost:5000`
 
-The API provides health checks at:
-
-- `GET /api/health`
-- `GET /api/health/database`
-
-The frontend's API base URL must match the address where the API is running.
-
-## Authentication API
-
-The current API includes WebAuthn passkey registration and login ceremony endpoints:
-
-- `POST /api/auth/register/options`
-- `POST /api/auth/register/verify`
-- `POST /api/auth/login/options`
-- `POST /api/auth/login/verify`
-
-Passkeys require a secure browser context. For production, configure HTTPS and set `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN`, and `CLIENT_URL` to the exact production hostname and frontend origin. Localhost is supported for local development; ordinary LAN IP addresses over HTTP are not a production passkey environment.
-
-Phone verification, complete account-session lifecycle endpoints, and production deployment are not documented as completed features at this stage.
+> Passkeys require HTTPS. They work on `localhost` for development but not over LAN IP. Use the production deployment for full passkey testing.
 
 ## Available scripts
 
-Run these from the repository root:
-
 | Command | Description |
-| --- | --- |
-| `npm run dev` | Start the API and frontend development servers together |
-| `npm run dev:web` | Start the frontend development server |
-| `npm run dev:api` | Start the API development server |
-| `npm run build:web` | Type-check and build the frontend |
-| `npm run db:migrate --workspace=apps/api` | Apply pending database migrations |
+|---|---|
+| `npm run dev` | Start API and frontend together |
+| `npm run dev:web` | Frontend only |
+| `npm run dev:api` | API only |
+| `npm run build:web` | Type-check and build frontend |
+| `npm run db:migrate --workspace=apps/api` | Apply pending migrations |
+
+## Auth flow
+
+1. User enters username + display name
+2. Browser creates a passkey (biometric/PIN)
+3. Account created, session cookie set, recovery codes shown once
+4. Login: enter username → browser prompts passkey → session created
+
+**Lost passkey recovery:** Use one of the 8 recovery codes shown at registration to add a new passkey on a new device. Each code is single-use.
+
+**New device login:** If your passkey is synced (iCloud Keychain, Google Password Manager), it works on any device automatically. If it's device-only, use a recovery code.
+
+## API endpoints
+
+```
+POST /api/auth/register/options
+POST /api/auth/register/verify
+POST /api/auth/login/options
+POST /api/auth/login/verify
+POST /api/auth/recover/options
+POST /api/auth/recover/verify
+GET  /api/auth/me
+
+GET  /api/mypinio/offers
+POST /api/mypinio/offers/:id/start
+POST /api/integrations/mypinio/postback
+
+GET  /api/offerwall/offers
+GET  /api/integrations/offerwall/postback
+POST /api/integrations/offerwall/postback
+
+GET  /api/wallet/summary
+GET  /api/wallet/transactions
+POST /api/wallet/withdraw
+
+GET  /api/survey-profile
+PUT  /api/survey-profile
+DELETE /api/survey-profile
+```
 
 ## Security notes
 
-- Keep `.env` files and credentials out of version control.
-- Use HTTPS in deployed environments.
-- Use a production-specific WebAuthn relying-party ID and origin.
-- Review authentication, session management, rate limits, logging, and recovery flows before public launch.
+- Session tokens stored as SHA-256 hashes only — raw tokens never persisted
+- Recovery codes stored as SHA-256 hashes — shown to user once at registration
+- All postback signatures verified (HMAC-SHA256 preferred, MD5 fallback for Offerwall)
+- Rate limiting on all auth endpoints (20 req / 15 min)
+- Country verification uses HMAC-signed headers from Vercel edge
+- Wallet credits require DB-level trigger validation before insertion
+- Never commit `.env` files
 
 ## License
 
-No open-source license has been specified yet. All rights reserved unless a license is added to this repository.
+All rights reserved.

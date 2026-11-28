@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
+import rateLimit from 'express-rate-limit';
 
 import { pool, testDatabaseConnection } from './db.js';
 
@@ -16,6 +17,7 @@ import mypinioPostbackRouter from './routes/mypinio-postback.js';
 import offerwallPostbackRouter from './routes/offerwall-postback.js';
 import offerwallOffersRouter from './routes/offerwall-offers.js';
 import offerwallAdminRouter from './routes/offerwall-admin.js';
+import walletRouter from './routes/wallet.js';
 
 const app = express();
 
@@ -87,10 +89,24 @@ app.get('/api/health/database', async (_req, res) => {
 });
 
 // =========================================================
+// RATE LIMITING
+// =========================================================
+
+// Strict limit on passkey ceremony endpoints — prevents
+// challenge flooding and username enumeration at scale.
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many requests. Please wait and try again.' }
+});
+
+// =========================================================
 // AUTHENTICATION ROUTES
 // =========================================================
 
-app.use('/api/auth', authRouter);
+app.use('/api/auth', authLimiter, authRouter);
 app.use('/api/auth', sessionRouter);
 
 // =========================================================
@@ -114,6 +130,12 @@ app.use('/api/integrations/mypinio', mypinioPostbackRouter);
 app.use('/api/integrations/offerwall', offerwallPostbackRouter);
 app.use('/api/offerwall', offerwallOffersRouter);
 app.use('/api/admin/offerwall', offerwallAdminRouter);
+
+// =========================================================
+// WALLET ROUTES
+// =========================================================
+
+app.use('/api/wallet', walletRouter);
 
 // =========================================================
 // ADMINISTRATOR ROUTES

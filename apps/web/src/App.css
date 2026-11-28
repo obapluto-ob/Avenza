@@ -1407,6 +1407,79 @@ a {
   }
 }
 /* =========================================
+   RECOVERY CODES
+========================================= */
+
+.av-recovery-codes {
+  width: 100%;
+  padding: 18px;
+  border: 1px solid rgba(245,158,11,0.3);
+  border-radius: 16px;
+  background: rgba(245,158,11,0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: left;
+}
+
+.av-recovery-codes-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #f59e0b;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.av-recovery-codes-desc {
+  font-size: 11px;
+  color: #83918a;
+  line-height: 1.7;
+  margin: 0;
+}
+
+.av-recovery-codes-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.av-recovery-code {
+  display: block;
+  padding: 8px 10px;
+  background: rgba(255,255,255,0.7);
+  border: 1px solid rgba(245,158,11,0.2);
+  border-radius: 8px;
+  font-family: 'Manrope', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: #344d40;
+  letter-spacing: 1px;
+  text-align: center;
+  user-select: all;
+}
+
+.av-recovery-copy {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1px solid rgba(245,158,11,0.3);
+  border-radius: 8px;
+  background: rgba(245,158,11,0.1);
+  color: #f59e0b;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.av-recovery-copy:hover {
+  background: rgba(245,158,11,0.18);
+}
+
+/* =========================================
    SHOWCASE CARD OVERLAP FIX
 ========================================= */
 

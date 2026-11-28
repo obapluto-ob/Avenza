@@ -18,6 +18,20 @@ import {
   randomUUID
 } from 'node:crypto';
 
+// Recovery codes: 8 codes, each 6 words of 4 hex chars = readable
+// Format: XXXX-XXXX-XXXX  (12 hex chars, 3 groups)
+const RECOVERY_CODE_COUNT = 8;
+
+function generateRecoveryCode(): string {
+  const bytes = randomBytes(6);
+  const hex = bytes.toString('hex').toUpperCase();
+  return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
+}
+
+function normalizeRecoveryCode(raw: string): string {
+  return raw.replace(/[-\s]/g, '').toUpperCase();
+}
+
 const router = Router();
 
 const RP_NAME = process.env.WEBAUTHN_RP_NAME || 'Avenza';
@@ -441,6 +455,24 @@ router.post('/register/verify', async (req, res) => {
 
     await client.query('COMMIT');
 
+    // Generate recovery codes and store only their hashes.
+    const batchId = randomUUID();
+    const plainCodes: string[] = [];
+
+    for (let i = 0; i < RECOVERY_CODE_COUNT; i++) {
+      const code = generateRecoveryCode();
+      plainCodes.push(code);
+      const codeHash = hash(normalizeRecoveryCode(code));
+      await client.query(
+        `INSERT INTO public.account_recovery_codes (
+           user_id, batch_id, code_hash
+         ) VALUES ($1, $2, $3)`,
+        [userId, batchId, codeHash]
+      );
+    }
+
+    await client.query('COMMIT');
+
     setSessionCookie(res, sessionToken);
 
     return res.status(201).json({
@@ -450,7 +482,8 @@ router.post('/register/verify', async (req, res) => {
         id: userId,
         username: pending.username,
         displayName: pending.display_name
-      }
+      },
+      recoveryCodes: plainCodes
     });
 
   } catch (error) {
@@ -827,6 +860,336 @@ router.post('/login/verify', async (req, res) => {
       message: 'Unable to complete sign-in. Please try again.'
     });
 
+  } finally {
+    client.release();
+  }
+});
+
+
+/**
+ * RECOVERY STEP 1: Validate a recovery code and get passkey options.
+ *
+ * The user provides their username + one recovery code.
+ * We verify the code, then return WebAuthn registration options
+ * so they can register a new passkey on their new device.
+ */
+const recoveryStartSchema = z.object({
+  username: z.string().trim().toLowerCase().regex(/^[a-z0-9_]{3,24}$/),
+  recoveryCode: z.string().min(1).max(20)
+});
+
+router.post('/recover/options', async (req, res) => {
+  const parsed = recoveryStartSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      message: 'Provide your username and a recovery code.'
+    });
+  }
+
+  const { username, recoveryCode } = parsed.data;
+  const normalizedCode = normalizeRecoveryCode(recoveryCode);
+  const codeHash = hash(normalizedCode);
+
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+
+    const userResult = await client.query(
+      `SELECT u.id, u.username, u.display_name
+       FROM public.users u
+       WHERE LOWER(u.username) = $1
+         AND u.account_status = 'active'
+       LIMIT 1`,
+      [username]
+    );
+
+    // Always return the same error to prevent username enumeration.
+    const genericError = 'Recovery code is invalid or has already been used.';
+
+    if (!userResult.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, message: genericError });
+    }
+
+    const user = userResult.rows[0];
+
+    const codeResult = await client.query(
+      `SELECT id, batch_id
+       FROM public.account_recovery_codes
+       WHERE user_id = $1
+         AND code_hash = $2
+         AND used_at IS NULL
+         AND revoked_at IS NULL
+       FOR UPDATE
+       LIMIT 1`,
+      [user.id, codeHash]
+    );
+
+    if (!codeResult.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, message: genericError });
+    }
+
+    const recoveryCodeRow = codeResult.rows[0];
+
+    const pendingId = randomUUID();
+    const userHandle = user.id.replace(/-/g, '');
+    const userID = Buffer.from(userHandle, 'hex');
+
+    const options = await generateRegistrationOptions({
+      rpName: RP_NAME,
+      rpID: RP_ID,
+      userID,
+      userName: user.username,
+      userDisplayName: user.display_name,
+      attestationType: 'none',
+      timeout: 60000,
+      authenticatorSelection: {
+        residentKey: 'required',
+        userVerification: 'required'
+      }
+    });
+
+    // Store a short-lived recovery challenge.
+    await client.query(
+      `INSERT INTO public.pending_passkey_registrations (
+         id, username, display_name, user_handle,
+         challenge, expires_at, device_token_hash
+       )
+       VALUES ($1, $2, $3, $4, $5,
+         NOW() + INTERVAL '10 minutes',
+         $6)`,
+      [
+        pendingId,
+        user.username,
+        user.display_name,
+        user.id,
+        options.challenge,
+        // Use the recovery code row id as a unique device token hash
+        // so the pending registration is tied to this recovery attempt.
+        hash(recoveryCodeRow.id)
+      ]
+    );
+
+    await client.query('COMMIT');
+
+    return res.status(200).json({
+      success: true,
+      pendingId,
+      recoveryCodeId: recoveryCodeRow.id,
+      options
+    });
+
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Recovery options error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to start account recovery. Please try again.'
+    });
+  } finally {
+    client.release();
+  }
+});
+
+
+/**
+ * RECOVERY STEP 2: Verify new passkey and consume the recovery code.
+ */
+const recoveryVerifySchema = z.object({
+  pendingId: z.string().uuid(),
+  recoveryCodeId: z.string().uuid(),
+  response: z.unknown()
+});
+
+router.post('/recover/verify', async (req, res) => {
+  const parsed = recoveryVerifySchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid recovery verification request.'
+    });
+  }
+
+  const { pendingId, recoveryCodeId, response } = parsed.data;
+
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+
+    // Lock the pending registration using the recovery code id as device token.
+    const pendingResult = await client.query(
+      `SELECT *
+       FROM public.pending_passkey_registrations
+       WHERE id = $1
+         AND device_token_hash = $2
+         AND used_at IS NULL
+         AND expires_at > NOW()`,
+      [pendingId, hash(recoveryCodeId)]
+    );
+
+    if (!pendingResult.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        message: 'Recovery session expired or invalid. Start again.'
+      });
+    }
+
+    const pending = pendingResult.rows[0];
+
+    // Verify the new passkey.
+    let verification;
+    try {
+      verification = await verifyRegistrationResponse({
+        response: response as RegistrationResponseJSON,
+        expectedChallenge: pending.challenge,
+        expectedOrigin: ORIGIN,
+        expectedRPID: RP_ID,
+        requireUserPresence: true,
+        requireUserVerification: true
+      });
+    } catch {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        message: 'Passkey verification failed.'
+      });
+    }
+
+    if (!verification.verified || !verification.registrationInfo) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        message: 'Passkey could not be verified.'
+      });
+    }
+
+    // Resolve the user from the stored user_handle (which is the user id).
+    const userResult = await client.query(
+      `SELECT id, username, display_name
+       FROM public.users
+       WHERE id = $1
+         AND account_status = 'active'
+       LIMIT 1`,
+      [pending.user_handle]
+    );
+
+    if (!userResult.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        message: 'Account not found or inactive.'
+      });
+    }
+
+    const user = userResult.rows[0];
+
+    // Consume the recovery code atomically.
+    const consumed = await client.query(
+      `UPDATE public.account_recovery_codes
+       SET used_at = NOW()
+       WHERE id = $1
+         AND user_id = $2
+         AND used_at IS NULL
+         AND revoked_at IS NULL
+       RETURNING id`,
+      [recoveryCodeId, user.id]
+    );
+
+    if (!consumed.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        message: 'Recovery code has already been used or is invalid.'
+      });
+    }
+
+    // Consume the pending registration.
+    await client.query(
+      `UPDATE public.pending_passkey_registrations
+       SET used_at = NOW()
+       WHERE id = $1`,
+      [pendingId]
+    );
+
+    const credential = verification.registrationInfo.credential;
+
+    // Add the new passkey credential.
+    await client.query(
+      `INSERT INTO public.passkey_credentials (
+         user_id, credential_id, public_key, counter,
+         transports, device_type, backed_up
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (credential_id) DO NOTHING`,
+      [
+        user.id,
+        credential.id,
+        Buffer.from(credential.publicKey),
+        credential.counter,
+        credential.transports || [],
+        verification.registrationInfo.credentialDeviceType,
+        verification.registrationInfo.credentialBackedUp
+      ]
+    );
+
+    const sessionToken = randomBytes(32).toString('hex');
+    const sessionTokenHash = hash(sessionToken);
+    const userAgent = req.get('user-agent')?.slice(0, 512) || null;
+    const ipAddress = req.ip || null;
+
+    await client.query(
+      `INSERT INTO public.user_sessions (
+         user_id, session_token_hash, expires_at, ip_address, user_agent
+       )
+       VALUES ($1, $2, NOW() + INTERVAL '${SESSION_DURATION_DAYS} days', $3, $4)`,
+      [user.id, sessionTokenHash, ipAddress, userAgent]
+    );
+
+    await client.query(
+      `INSERT INTO public.security_events (
+         user_id, event_type, metadata, ip_address, user_agent
+       )
+       VALUES ($1, 'account_recovery_passkey_added', $2, $3, $4)`,
+      [
+        user.id,
+        JSON.stringify({
+          recoveryCodeId,
+          deviceType: verification.registrationInfo.credentialDeviceType,
+          backedUp: verification.registrationInfo.credentialBackedUp
+        }),
+        ipAddress,
+        userAgent
+      ]
+    );
+
+    await client.query('COMMIT');
+
+    setSessionCookie(res, sessionToken);
+
+    return res.status(200).json({
+      success: true,
+      message: 'New passkey added. You are now signed in.',
+      user: {
+        id: user.id,
+        username: user.username,
+        displayName: user.display_name
+      }
+    });
+
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Recovery verify error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to complete account recovery. Please try again.'
+    });
   } finally {
     client.release();
   }

@@ -196,40 +196,36 @@ BEGIN
     RAISE NOTICE 'PASS: Provider funding automatically confirmed.';
 
 
+        -- =====================================================
+    -- 9. VERIFY AUTOMATIC SURVEY CREDIT
+    -- Migration 012 creates the credit automatically.
     -- =====================================================
-    -- 9. INSERT VALID SURVEY CREDIT
-    -- =====================================================
 
-    INSERT INTO public.wallet_transactions (
-        user_id,
-        survey_session_id,
-        reward_claim_id,
-        transaction_type,
-        amount,
-        unit,
-        idempotency_key,
-        description
-    )
-    VALUES (
-        test_user_id,
-        test_session_id,
-        test_claim_id,
-        'survey_credit',
-        70,
-        'POINTS',
-        'wallet-test-original-credit',
-        'Approved survey reward'
-    );
+    SELECT COUNT(*)
+    INTO transaction_count
+    FROM public.wallet_transactions
+    WHERE reward_claim_id = test_claim_id
+      AND transaction_type = 'survey_credit';
 
+    IF transaction_count <> 1 THEN
+        RAISE EXCEPTION
+            'FAIL: Expected exactly one automatic survey credit, found %.',
+            transaction_count;
+    END IF;
 
-    UPDATE public.survey_reward_claims
-    SET
-        wallet_status = 'credited',
-        credited_at = NOW()
+    SELECT wallet_status
+    INTO final_wallet_status
+    FROM public.survey_reward_claims
     WHERE id = test_claim_id;
 
-    RAISE NOTICE 'PASS: Funded survey reward credited.';
+    IF final_wallet_status <> 'credited' THEN
+        RAISE EXCEPTION
+            'FAIL: Automatic credit did not update wallet status. Found %.',
+            final_wallet_status;
+    END IF;
 
+    RAISE NOTICE 'PASS: Funding confirmation automatically created one wallet credit.';
+    RAISE NOTICE 'PASS: Reward claim automatically marked credited.';
 
     -- =====================================================
     -- 10. FIRST PROVIDER REVERSAL

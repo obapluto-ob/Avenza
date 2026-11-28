@@ -10,7 +10,7 @@ import type { Server } from 'node:http';
 import { pool } from '../db.js';
 import mypinioPostbackRouter from '../routes/mypinio-postback.js';
 
-const EXPECTED_DATABASE = 'avenza_postback_http_test';
+const EXPECTED_DATABASE = 'avenza_postback_http_run';
 
 const CPI = '1.00';
 const USER_REWARD = '70';
@@ -413,60 +413,47 @@ async function main(): Promise<void> {
 
     console.log('PASS: Full $1.00 provider funding confirmed.');
 
+        // =====================================================
+    // 9. VERIFY AUTOMATIC WALLET CREDIT
+    // Migration 012 credits the reward after funding confirmation.
     // =====================================================
-    // 9. CREDIT USER WALLET
-    // =====================================================
 
-    const creditClient = await pool.connect();
+    const automaticCredit = await pool.query(
+      `SELECT
+         transaction_type,
+         amount,
+         unit
+       FROM public.wallet_transactions
+       WHERE reward_claim_id = $1`,
+      [claimId]
+    );
 
-    try {
-      await creditClient.query('BEGIN');
+    assert(
+      automaticCredit.rows.length === 1,
+      `Expected exactly one automatic wallet credit, found ${automaticCredit.rows.length}.`
+    );
 
-      await creditClient.query(
-        `INSERT INTO public.wallet_transactions (
-           user_id,
-           survey_session_id,
-           reward_claim_id,
-           transaction_type,
-           amount,
-           unit,
-           idempotency_key,
-           description
-         )
-         VALUES (
-           $1, $2, $3,
-           'survey_credit',
-           70,
-           'POINTS',
-           $4,
-           'HTTP lifecycle initial survey credit'
-         )`,
-        [
-          userId,
-          sessionId,
-          claimId,
-          `mypinio:${runId}:initial-credit`
-        ]
-      );
+    assert(
+      automaticCredit.rows[0].transaction_type === 'survey_credit' &&
+      Number(automaticCredit.rows[0].amount) === Number(USER_REWARD) &&
+      automaticCredit.rows[0].unit === REWARD_UNIT,
+      'Automatic wallet credit has incorrect transaction details.'
+    );
 
-      await creditClient.query(
-        `UPDATE public.survey_reward_claims
-         SET
-           wallet_status = 'credited',
-           credited_at = NOW()
-         WHERE id = $1`,
-        [claimId]
-      );
+    claimResult = await pool.query(
+      `SELECT wallet_status
+       FROM public.survey_reward_claims
+       WHERE id = $1`,
+      [claimId]
+    );
 
-      await creditClient.query('COMMIT');
-    } catch (error) {
-      await creditClient.query('ROLLBACK');
-      throw error;
-    } finally {
-      creditClient.release();
-    }
+    assert(
+      claimResult.rows[0].wallet_status === 'credited',
+      'Automatic wallet credit did not update the claim status.'
+    );
 
-    console.log('PASS: 70 POINTS credited after confirmed funding.');
+    console.log('PASS: Funding confirmation automatically credited 70 POINTS.');
+    console.log('PASS: Exactly one initial wallet credit exists.');
 
     // =====================================================
     // 10. PROVIDER REVERSAL POSTBACK

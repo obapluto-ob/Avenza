@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   LayoutGrid, RefreshCw, Clock, Coins, ArrowUpRight,
-  AlertCircle, Info, Zap, Search, ChevronRight, ExternalLink
+  AlertCircle, Info, Zap, Search, ChevronRight, ExternalLink,
+  Globe, MapPin, Filter
 } from 'lucide-react';
 
 import AppShell from '../../components/AppShell';
@@ -10,6 +11,8 @@ import {
   startSurvey,
   type SurveyOpportunity
 } from './services/opportunitiesService';
+
+import './Opportunities.css';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -28,21 +31,64 @@ interface OfferwallOffer {
   platforms?: string[];
 }
 
+// Detect user's country from Vercel geo header (available in production).
+// In dev, falls back to 'KE'.
+function useUserCountry(): string {
+  const [country, setCountry] = useState<string>('KE');
+
+  useEffect(() => {
+    fetch(`${API_URL}/auth/me`, { credentials: 'include' })
+      .then(r => r.json())
+      .then(data => {
+        if (data?.user?.country) setCountry(data.user.country);
+      })
+      .catch(() => {/* keep default */});
+  }, []);
+
+  return country;
+}
+
+const COUNTRY_NAMES: Record<string, string> = {
+  KE: 'Kenya', US: 'United States', GB: 'United Kingdom',
+  CA: 'Canada', ZA: 'South Africa', AU: 'Australia',
+  NG: 'Nigeria', GH: 'Ghana', TZ: 'Tanzania', UG: 'Uganda',
+};
+
+function countryName(code: string): string {
+  return COUNTRY_NAMES[code] ?? code;
+}
+
+// ── Country badge ────────────────────────────────────────────
+
+function CountryBadge({ country, userCountry }: { country: string | null; userCountry: string }) {
+  if (!country) return null;
+  const available = country === userCountry;
+  return (
+    <span className={`opp-country-badge${available ? ' opp-country-available' : ' opp-country-unavailable'}`}>
+      <MapPin size={10} />
+      {countryName(country)}
+    </span>
+  );
+}
+
 // ── Survey card ──────────────────────────────────────────────
 
 function SurveyCard({
   offer,
   onStart,
   starting,
+  userCountry,
 }: {
   offer: SurveyOpportunity;
   onStart: (id: string) => void;
   starting: boolean;
+  userCountry: string;
 }) {
-  const isThisStarting = starting;
+  const offerCountry = (offer as SurveyOpportunity & { country?: string }).country ?? null;
+  const regionBlocked = offerCountry !== null && offerCountry !== userCountry;
 
   return (
-    <article className="opp-card">
+    <article className={`opp-card${regionBlocked ? ' opp-card-dimmed' : ''}`}>
       <div className="opp-card-header">
         <span className="av-badge av-badge-blue">Survey</span>
         <span className="opp-reward">
@@ -72,33 +118,36 @@ function SurveyCard({
           </span>
         )}
         {offer.category && (
-          <span className="opp-meta-item opp-meta-category">
-            {offer.category}
-          </span>
+          <span className="opp-meta-item opp-meta-category">{offer.category}</span>
         )}
+        <CountryBadge country={offerCountry} userCountry={userCountry} />
       </div>
 
-      <div className="opp-card-notice">
-        <Info size={12} />
-        <span>Qualification is determined by the survey provider. Not all users will qualify for every survey.</span>
-      </div>
+      {regionBlocked ? (
+        <div className="opp-region-block">
+          <Globe size={13} />
+          <span>Not available in your region ({countryName(userCountry)}). This survey is for {countryName(offerCountry!)} users.</span>
+        </div>
+      ) : (
+        <div className="opp-card-notice">
+          <Info size={12} />
+          <span>Qualification is determined by the survey provider. Not all users will qualify for every survey.</span>
+        </div>
+      )}
 
       <button
         className="av-btn av-btn-primary opp-card-cta"
         onClick={() => onStart(offer.id)}
-        disabled={isThisStarting}
+        disabled={starting || regionBlocked}
         aria-label={`Start ${offer.title ?? 'survey'}`}
+        title={regionBlocked ? `Not available in ${countryName(userCountry)}` : undefined}
       >
-        {isThisStarting ? (
-          <>
-            <RefreshCw size={14} className="av-spin" />
-            Opening survey...
-          </>
+        {starting ? (
+          <><RefreshCw size={14} className="av-spin" /> Opening survey...</>
+        ) : regionBlocked ? (
+          <><Globe size={14} /> Not in your region</>
         ) : (
-          <>
-            Start survey
-            <ArrowUpRight size={14} />
-          </>
+          <>Start survey <ArrowUpRight size={14} /></>
         )}
       </button>
     </article>
@@ -142,8 +191,7 @@ function OfferwallCard({ offer }: { offer: OfferwallOffer }) {
         onClick={handleClick}
         aria-label={`Open ${offer.offerName}`}
       >
-        View offer
-        <ExternalLink size={14} />
+        View offer <ExternalLink size={14} />
       </button>
     </article>
   );
@@ -226,10 +274,31 @@ function SurveyFlowOverlay({
   );
 }
 
+// ── Skeleton grid ────────────────────────────────────────────
+
+function SkeletonGrid() {
+  return (
+    <div className="opp-grid">
+      {[1, 2, 3, 4, 5, 6].map(i => (
+        <div key={i} className="opp-card-skeleton">
+          <div className="av-skeleton" style={{ height: 18, width: '40%' }} />
+          <div className="av-skeleton" style={{ height: 22, width: '80%', marginTop: 12 }} />
+          <div className="av-skeleton" style={{ height: 14, width: '55%', marginTop: 8 }} />
+          <div className="av-skeleton" style={{ height: 42, marginTop: 'auto' }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ── Main page ────────────────────────────────────────────────
 
 export default function Opportunities() {
+  const userCountry = useUserCountry();
+
   const [tab, setTab] = useState<Tab>('surveys');
+  const [countryFilter, setCountryFilter] = useState<string>('all');
+  const [showFilterMenu, setShowFilterMenu] = useState(false);
 
   const [surveys, setSurveys] = useState<SurveyOpportunity[]>([]);
   const [surveysLoading, setSurveysLoading] = useState(true);
@@ -282,6 +351,19 @@ export default function Opportunities() {
     if (tab === 'offerwall' && !owLoaded) void loadOfferwall();
   }, [tab, owLoaded, loadOfferwall]);
 
+  // Collect unique countries from surveys for the filter.
+  const surveyCountries = Array.from(
+    new Set(
+      surveys
+        .map(s => (s as SurveyOpportunity & { country?: string }).country)
+        .filter((c): c is string => typeof c === 'string')
+    )
+  );
+
+  const filteredSurveys = countryFilter === 'all'
+    ? surveys
+    : surveys.filter(s => (s as SurveyOpportunity & { country?: string }).country === countryFilter);
+
   function handleSelectSurvey(id: string) {
     const offer = surveys.find(s => s.id === id);
     if (offer) { setSelectedSurvey(offer); setStartError(''); }
@@ -307,7 +389,6 @@ export default function Opportunities() {
 
   return (
     <AppShell>
-      {/* Overlay */}
       {selectedSurvey && (
         <SurveyFlowOverlay
           offer={selectedSurvey}
@@ -326,15 +407,50 @@ export default function Opportunities() {
           <p>Complete surveys and offers to earn rewards.</p>
         </div>
 
-        <button
-          className="av-btn av-btn-secondary"
-          onClick={() => tab === 'surveys' ? loadSurveys() : loadOfferwall()}
-          disabled={isRefreshing}
-          aria-label="Refresh"
-        >
-          <RefreshCw size={14} className={isRefreshing ? 'av-spin' : ''} />
-          <span className="opp-refresh-label">Refresh</span>
-        </button>
+        <div className="opp-header-actions">
+          {tab === 'surveys' && surveyCountries.length > 0 && (
+            <div className="opp-filter-wrap">
+              <button
+                className={`av-btn av-btn-secondary opp-filter-btn${showFilterMenu ? ' active' : ''}`}
+                onClick={() => setShowFilterMenu(v => !v)}
+                aria-label="Filter by country"
+              >
+                <Filter size={14} />
+                {countryFilter === 'all' ? 'All regions' : countryName(countryFilter)}
+              </button>
+              {showFilterMenu && (
+                <div className="opp-filter-menu" role="listbox">
+                  <button
+                    className={`opp-filter-option${countryFilter === 'all' ? ' selected' : ''}`}
+                    onClick={() => { setCountryFilter('all'); setShowFilterMenu(false); }}
+                  >
+                    <Globe size={13} /> All regions
+                  </button>
+                  {surveyCountries.map(c => (
+                    <button
+                      key={c}
+                      className={`opp-filter-option${countryFilter === c ? ' selected' : ''}`}
+                      onClick={() => { setCountryFilter(c); setShowFilterMenu(false); }}
+                    >
+                      <MapPin size={13} /> {countryName(c)}
+                      {c === userCountry && <span className="opp-filter-yours">your region</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <button
+            className="av-btn av-btn-secondary"
+            onClick={() => tab === 'surveys' ? loadSurveys() : loadOfferwall()}
+            disabled={isRefreshing}
+            aria-label="Refresh"
+          >
+            <RefreshCw size={14} className={isRefreshing ? 'av-spin' : ''} />
+            <span className="opp-refresh-label">Refresh</span>
+          </button>
+        </div>
       </div>
 
       {/* Tabs */}
@@ -365,16 +481,7 @@ export default function Opportunities() {
       {tab === 'surveys' && (
         <div className="opp-tab-content">
           {surveysLoading ? (
-            <div className="opp-grid">
-              {[1,2,3,4,5,6].map(i => (
-                <div key={i} className="opp-card-skeleton">
-                  <div className="av-skeleton" style={{ height: 18, width: '40%' }} />
-                  <div className="av-skeleton" style={{ height: 22, width: '80%', marginTop: 12 }} />
-                  <div className="av-skeleton" style={{ height: 14, width: '55%', marginTop: 8 }} />
-                  <div className="av-skeleton" style={{ height: 42, marginTop: 'auto' }} />
-                </div>
-              ))}
-            </div>
+            <SkeletonGrid />
           ) : surveysError ? (
             <div className="av-alert av-alert-error">
               <AlertCircle size={15} />
@@ -393,18 +500,33 @@ export default function Opportunities() {
             <>
               <div className="opp-info-bar">
                 <Info size={13} />
-                <span>{surveys.length} survey{surveys.length !== 1 ? 's' : ''} available · Rewards credited after provider verification</span>
+                <span>
+                  {filteredSurveys.length} survey{filteredSurveys.length !== 1 ? 's' : ''}
+                  {countryFilter !== 'all' ? ` in ${countryName(countryFilter)}` : ''} · Rewards credited after provider verification
+                </span>
               </div>
-              <div className="opp-grid">
-                {surveys.map(offer => (
-                  <SurveyCard
-                    key={offer.id}
-                    offer={offer}
-                    onStart={handleSelectSurvey}
-                    starting={startingId === offer.id}
-                  />
-                ))}
-              </div>
+              {filteredSurveys.length === 0 ? (
+                <div className="av-empty">
+                  <div className="av-empty-icon"><Globe size={22} /></div>
+                  <h3>No surveys for this region</h3>
+                  <p>Try "All regions" to see surveys from other countries — you can still view them, but you'll need to be in the right region to start them.</p>
+                  <button className="av-btn av-btn-secondary" onClick={() => setCountryFilter('all')}>
+                    Show all regions
+                  </button>
+                </div>
+              ) : (
+                <div className="opp-grid">
+                  {filteredSurveys.map(offer => (
+                    <SurveyCard
+                      key={offer.id}
+                      offer={offer}
+                      onStart={handleSelectSurvey}
+                      starting={startingId === offer.id}
+                      userCountry={userCountry}
+                    />
+                  ))}
+                </div>
+              )}
             </>
           )}
         </div>
@@ -414,16 +536,7 @@ export default function Opportunities() {
       {tab === 'offerwall' && (
         <div className="opp-tab-content">
           {owLoading ? (
-            <div className="opp-grid">
-              {[1,2,3,4,5,6].map(i => (
-                <div key={i} className="opp-card-skeleton">
-                  <div className="av-skeleton" style={{ height: 18, width: '40%' }} />
-                  <div className="av-skeleton" style={{ height: 22, width: '80%', marginTop: 12 }} />
-                  <div className="av-skeleton" style={{ height: 14, width: '55%', marginTop: 8 }} />
-                  <div className="av-skeleton" style={{ height: 42, marginTop: 'auto' }} />
-                </div>
-              ))}
-            </div>
+            <SkeletonGrid />
           ) : owError ? (
             <div className="av-alert av-alert-error">
               <AlertCircle size={15} />

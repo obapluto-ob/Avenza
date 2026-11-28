@@ -41,6 +41,8 @@ import RequireAuth from './features/auth/components/RequireAuth';
 
 import Opportunities from './features/opportunities/Opportunities';
 
+import WalletPage from './wallet/WalletPage';
+
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
 type Account = {
@@ -760,11 +762,21 @@ function PasskeyStep({
 
 function SuccessStep({
   account,
+  recoveryCodes,
   onContinue
 }: {
   account: Account;
+  recoveryCodes: string[];
   onContinue: () => void;
 }) {
+  const [copied, setCopied] = useState(false);
+
+  function copyAll() {
+    navigator.clipboard.writeText(recoveryCodes.join('\n')).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    }).catch(() => {});
+  }
   return (
     <motion.div
       className="av-step av-enter av-success"
@@ -813,6 +825,32 @@ function SuccessStep({
         Welcome aboard, {account.displayName}.
         Your journey starts now.
       </motion.p>
+
+      {recoveryCodes.length > 0 && (
+        <motion.div
+          className="av-recovery-codes"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.5 }}
+        >
+          <div className="av-recovery-codes-header">
+            <ShieldCheck size={16} />
+            <strong>Save your recovery codes</strong>
+          </div>
+          <p className="av-recovery-codes-desc">
+            If you lose access to your passkey, use one of these codes to recover your account.
+            Each code can only be used once. Store them somewhere safe — they won't be shown again.
+          </p>
+          <div className="av-recovery-codes-grid">
+            {recoveryCodes.map(code => (
+              <code key={code} className="av-recovery-code">{code}</code>
+            ))}
+          </div>
+          <button className="av-recovery-copy" onClick={copyAll}>
+            {copied ? <><CheckCircle2 size={14} /> Copied!</> : 'Copy all codes'}
+          </button>
+        </motion.div>
+      )}
 
       <motion.div
         className="av-account-card"
@@ -873,6 +911,7 @@ function Register() {
   const [error, setError] = useState('');
 
   const [account, setAccount] = useState<Account | null>(null);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
 
   async function registerAccount() {
     setError('');
@@ -944,6 +983,10 @@ function Register() {
 
       setAccount(result.user);
       setStep(4);
+      // Store recovery codes in state to show them on the success screen.
+      if (result.recoveryCodes) {
+        setRecoveryCodes(result.recoveryCodes as string[]);
+      }
 
     } catch (err) {
       if (err instanceof Error) {
@@ -1022,6 +1065,7 @@ function Register() {
             {step === 4 && account && (
               <SuccessStep
                 account={account}
+                recoveryCodes={recoveryCodes}
                 onContinue={() => navigate('/survey-profile')}
               />
             )}
@@ -1301,6 +1345,15 @@ function AppRoutes() {
     </RequireAuth>
   }
 />
+
+      <Route
+        path="/wallet"
+        element={
+          <RequireAuth>
+            <WalletPage />
+          </RequireAuth>
+        }
+      />
 
       {/*Unknown routes */}
       <Route
