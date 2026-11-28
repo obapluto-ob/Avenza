@@ -17,21 +17,27 @@ const MYPINIO_COUNTRY_LOCALES: Record<string, string> = {
   AU: 'en-AU'
 };
 
-router.get('/offers', verifyCountry, requireAuth, async (_req, res) => {
-  const userId = res.locals.userId;
+// Detect user country from Vercel geo header (production) or default to KE (dev).
+// Does NOT block — all users see surveys. Eligibility is shown on the card.
+function detectCountry(req: Parameters<Router>[0]): { userCountry: string; apiCountry: string; apiLocale: string } {
+  const raw = (req.get('x-avenza-country') ?? '').toUpperCase();
+  const userCountry = /^[A-Z]{2}$/.test(raw) && raw !== 'ZZ'
+    ? raw
+    : (process.env.NODE_ENV !== 'production' ? 'KE' : 'US');
 
-const country = res.locals.country as string;
-const locale = MYPINIO_COUNTRY_LOCALES[country];
+  // Fall back to US if user's country isn't a supported MyPinio market.
+  const apiCountry = MYPINIO_COUNTRY_LOCALES[userCountry] ? userCountry : 'US';
+  const apiLocale = MYPINIO_COUNTRY_LOCALES[apiCountry]!;
 
-if (!locale) {
-  res.status(200).json({
-    success: true,
-    offers: [],
-    message: 'Surveys are not currently available in your country.'
-  });
-  return;
+  return { userCountry, apiCountry, apiLocale };
 }
 
+// GET /mypinio/offers — returns surveys for ALL users regardless of country.
+// Each offer includes `eligible` and `userCountry` so the frontend can show
+// ineligibility reasons without hiding the card.
+router.get('/offers', requireAuth, async (req, res) => {
+  const userId = res.locals.userId;
+  const { userCountry, apiCountry, apiLocale } = detectCountry(req);
 
   try {
     const profileResult = await pool.query(
@@ -61,16 +67,12 @@ if (!locale) {
         age: profile.age,
         gender: profile.gender
       },
-      country,
-      locale
+      country: apiCountry,
+      locale: apiLocale
     });
 
     if (surveyResponse.requestStatus !== 'true') {
-      console.error(
-        'MyPinio rejected the request:',
-        surveyResponse.message
-      );
-
+      console.error('MyPinio rejected the request:', surveyResponse.message);
       res.status(502).json({
         success: false,
         message: 'MyPinio could not retrieve survey offers.'
@@ -88,7 +90,6 @@ if (!locale) {
         : null;
 
     const requestId = randomUUID();
-
     const db = await pool.connect();
 
     try {
@@ -96,27 +97,15 @@ if (!locale) {
 
       await db.query(
         `INSERT INTO public.survey_offer_requests (
-          id,
-          user_id,
-          provider,
-          app_id,
-          country,
-          locale,
-          reward_unit_name,
-          has_surveys,
-          survey_count,
-          response_metadata
-        )
-        VALUES (
-  $1, $2, 'mypinio', $3, $4, $5,
-  $6, $7, $8, $9::jsonb
-)`,
+          id, user_id, provider, app_id, country, locale,
+          reward_unit_name, has_surveys, survey_count, response_metadata
+        ) VALUES ($1, $2, 'mypinio', $3, $4, $5, $6, $7, $8, $9::jsonb)`,
         [
           requestId,
           userId,
           process.env.MYPINIO_APP_ID,
-          country,
-          locale,
+          apiCountry,
+          apiLocale,
           rewardUnitName,
           surveys.length > 0,
           surveys.length,
@@ -148,76 +137,47 @@ if (!locale) {
         }
 
         let parsedLink: URL;
-
         try {
           parsedLink = new URL(survey.entryLink);
         } catch {
           continue;
         }
 
-        if (
-          parsedLink.protocol !== 'https:' ||
-          parsedLink.username ||
-          parsedLink.password
-        ) {
+        if (parsedLink.protocol !== 'https:' || parsedLink.username || parsedLink.password) {
           continue;
         }
 
         const result = await db.query(
           `INSERT INTO public.survey_offers (
-            request_id,
-            user_id,
-            provider_survey_id,
-            entry_link,
-            publisher_cpi_usd,
-            user_reward_amount,
-            reward_unit_name,
-            length_minutes,
-            incidence_rate,
-            category,
-            offer_metadata
-          )
-          VALUES (
-            $1, $2, $3, $4, $5, $6,
-            $7, $8, $9, $10, $11::jsonb
-          )
-                    RETURNING
-            id,
-            user_reward_amount,
-            reward_unit_name,
-            length_minutes,
-            category`,
-
+            request_id, user_id, provider_survey_id, entry_link,
+            publisher_cpi_usd, user_reward_amount, reward_unit_name,
+            length_minutes, incidence_rate, category, offer_metadata
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
+          RETURNING id, user_reward_amount, reward_unit_name, length_minutes, category, publisher_cpi_usd`,
           [
-            requestId,
-            userId,
-            survey.surveyId,
-            survey.entryLink,
-            cpi,
-            reward,
-            rewardUnitName,
-            survey.loi ?? null,
-            survey.ir ?? null,
-            survey.category ?? null,
-            JSON.stringify({})
+            requestId, userId, survey.surveyId, survey.entryLink,
+            cpi, reward, rewardUnitName,
+            survey.loi ?? null, survey.ir ?? null,
+            survey.category ?? null, JSON.stringify({})
           ]
         );
 
-      const offer = result.rows[0];
+        const offer = result.rows[0];
 
-savedOffers.push({
-  id: offer.id,
-  title: typeof offer.category === 'string' && offer.category.trim()
-    ? `${offer.category.trim()} survey`
-    : 'Survey opportunity',
-  category: offer.category,
-  estimatedMinutes: offer.length_minutes === null
-    ? null
-    : Number(offer.length_minutes),
-  rewardAmount: Number(offer.user_reward_amount),
-  rewardUnit: offer.reward_unit_name
-});
-
+        savedOffers.push({
+          id: offer.id,
+          title: typeof offer.category === 'string' && offer.category.trim()
+            ? `${offer.category.trim()} survey`
+            : 'Survey opportunity',
+          category: offer.category,
+          estimatedMinutes: offer.length_minutes === null ? null : Number(offer.length_minutes),
+          rewardAmount: Number(offer.user_reward_amount),
+          rewardUnit: offer.reward_unit_name,
+          cpiUsd: Number(offer.publisher_cpi_usd),
+          surveyCountry: apiCountry,
+          userCountry,
+          eligible: userCountry === apiCountry
+        });
       }
 
       await db.query('COMMIT');
@@ -238,7 +198,6 @@ savedOffers.push({
     }
   } catch (error) {
     console.error('MyPinio offers error:', error);
-
     res.status(502).json({
       success: false,
       message: 'Unable to retrieve survey offers right now.'
@@ -246,47 +205,31 @@ savedOffers.push({
   }
 });
 
-// Start one survey using its private MyPinio identifier.
+// POST /mypinio/offers/:offerId/start — country verification still required to start.
 router.post('/offers/:offerId/start', verifyCountry, requireAuth, async (req, res) => {
   const userId = res.locals.userId;
 
   const validation = z.string().uuid().safeParse(req.params.offerId);
 
   if (!validation.success) {
-    res.status(400).json({
-      success: false,
-      message: 'Invalid survey offer.'
-    });
+    res.status(400).json({ success: false, message: 'Invalid survey offer.' });
     return;
   }
 
   try {
-    // Confirm that this offer belongs to the user and that
-    // the user's survey consent is still active.
     const offerResult = await pool.query(
-  `SELECT
-     o.id,
-     o.provider_survey_id,
-     o.publisher_cpi_usd,
-     o.user_reward_amount,
-     o.reward_unit_name,
-     r.country,
-     r.locale,
-     p.age,
-     p.gender
-   FROM public.survey_offers o
-   INNER JOIN public.survey_offer_requests r
-     ON r.id = o.request_id
-    AND r.user_id = o.user_id
-   INNER JOIN public.user_survey_profiles p
-     ON p.user_id = o.user_id
-   WHERE o.id = $1
-     AND o.user_id = $2
-     AND r.provider = 'mypinio'
-     AND p.consented_at IS NOT NULL
-   LIMIT 1`,
-  [validation.data, userId]
-);
+      `SELECT
+         o.id, o.provider_survey_id, o.publisher_cpi_usd,
+         o.user_reward_amount, o.reward_unit_name,
+         r.country, r.locale, p.age, p.gender
+       FROM public.survey_offers o
+       INNER JOIN public.survey_offer_requests r ON r.id = o.request_id AND r.user_id = o.user_id
+       INNER JOIN public.user_survey_profiles p ON p.user_id = o.user_id
+       WHERE o.id = $1 AND o.user_id = $2
+         AND r.provider = 'mypinio' AND p.consented_at IS NOT NULL
+       LIMIT 1`,
+      [validation.data, userId]
+    );
 
     if (offerResult.rows.length === 0) {
       res.status(404).json({
@@ -297,27 +240,21 @@ router.post('/offers/:offerId/start', verifyCountry, requireAuth, async (req, re
     }
 
     const offer = offerResult.rows[0];
-
     const currentCountry = res.locals.country as string;
 
-if (currentCountry !== offer.country) {
-  res.status(403).json({
-    success: false,
-    message: 'Your country could not be verified for this survey. Please refresh your opportunities.'
-  });
-  return;
-}
+    if (currentCountry !== offer.country) {
+      res.status(403).json({
+        success: false,
+        message: `This survey is only available in ${offer.country}. Your current location (${currentCountry}) is not eligible.`
+      });
+      return;
+    }
 
-    // Create a unique provider tracking reference for this click.
     const subId1 = randomUUID();
 
-    // Request the individual survey link from MyPinio.
     const providerResponse = await fetchMyPinioSurveys({
       panelistId: userId,
-      profileDetails: {
-        age: offer.age,
-        gender: offer.gender
-      },
+      profileDetails: { age: offer.age, gender: offer.gender },
       country: offer.country,
       locale: offer.locale,
       surveyId: offer.provider_survey_id,
@@ -333,9 +270,7 @@ if (currentCountry !== offer.country) {
     }
 
     const survey = Array.isArray(providerResponse.surveys)
-      ? providerResponse.surveys.find(
-          (item) => item.surveyId === offer.provider_survey_id
-        )
+      ? providerResponse.surveys.find(item => item.surveyId === offer.provider_survey_id)
       : undefined;
 
     if (
@@ -351,17 +286,12 @@ if (currentCountry !== offer.country) {
       return;
     }
 
-    // The single-survey response must match the financial
-    // snapshot saved when this offer was listed.
     if (
-      Number(survey.cpi).toFixed(6) !==
-        Number(offer.publisher_cpi_usd).toFixed(6) ||
-      Number(survey.userRewardAmount).toFixed(6) !==
-        Number(offer.user_reward_amount).toFixed(6) ||
+      Number(survey.cpi).toFixed(6) !== Number(offer.publisher_cpi_usd).toFixed(6) ||
+      Number(survey.userRewardAmount).toFixed(6) !== Number(offer.user_reward_amount).toFixed(6) ||
       providerResponse.rewardUnitName !== offer.reward_unit_name
     ) {
       console.error('MyPinio survey financial snapshot mismatch.');
-
       res.status(502).json({
         success: false,
         message: 'This survey offer has changed. Please refresh your opportunities.'
@@ -369,75 +299,36 @@ if (currentCountry !== offer.country) {
       return;
     }
 
-    // Validate the provider's redirect URL.
     let entryLink: URL;
-
     try {
       entryLink = new URL(survey.entryLink);
     } catch {
-      res.status(502).json({
-        success: false,
-        message: 'MyPinio returned an invalid survey link.'
-      });
+      res.status(502).json({ success: false, message: 'MyPinio returned an invalid survey link.' });
       return;
     }
 
-    if (
-      entryLink.protocol !== 'https:' ||
-      entryLink.username ||
-      entryLink.password
-    ) {
-      res.status(502).json({
-        success: false,
-        message: 'MyPinio returned an unsafe survey link.'
-      });
+    if (entryLink.protocol !== 'https:' || entryLink.username || entryLink.password) {
+      res.status(502).json({ success: false, message: 'MyPinio returned an unsafe survey link.' });
       return;
     }
 
-    // Persist the session before giving the user the link.
     const sessionId = randomUUID();
 
     await pool.query(
       `INSERT INTO public.survey_sessions (
-         id,
-         user_id,
-         offer_id,
-         provider,
-         provider_survey_id,
-         sub_id_1,
-         status,
-         publisher_cpi_usd,
-         user_reward_amount,
-         reward_unit_name
-       )
-       VALUES (
-         $1, $2, $3, 'mypinio', $4, $5,
-         'started', $6, $7, $8
-       )`,
+         id, user_id, offer_id, provider, provider_survey_id, sub_id_1,
+         status, publisher_cpi_usd, user_reward_amount, reward_unit_name
+       ) VALUES ($1, $2, $3, 'mypinio', $4, $5, 'started', $6, $7, $8)`,
       [
-        sessionId,
-        userId,
-        offer.id,
-        offer.provider_survey_id,
-        subId1,
-        offer.publisher_cpi_usd,
-        offer.user_reward_amount,
-        offer.reward_unit_name
+        sessionId, userId, offer.id, offer.provider_survey_id, subId1,
+        offer.publisher_cpi_usd, offer.user_reward_amount, offer.reward_unit_name
       ]
     );
 
-    res.status(200).json({
-      success: true,
-      sessionId,
-      entryLink: entryLink.toString()
-    });
+    res.status(200).json({ success: true, sessionId, entryLink: entryLink.toString() });
   } catch (error) {
     console.error('MyPinio survey start error:', error);
-
-    res.status(502).json({
-      success: false,
-      message: 'Unable to start this survey right now.'
-    });
+    res.status(502).json({ success: false, message: 'Unable to start this survey right now.' });
   }
 });
 

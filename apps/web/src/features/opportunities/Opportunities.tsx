@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   LayoutGrid, RefreshCw, Clock, Coins, ArrowUpRight,
   AlertCircle, Info, Zap, Search, ChevronRight, ExternalLink,
-  Globe, MapPin, Filter
+  Globe, DollarSign, TrendingUp, Lock
 } from 'lucide-react';
 
 import AppShell from '../../components/AppShell';
@@ -31,22 +31,19 @@ interface OfferwallOffer {
   platforms?: string[];
 }
 
-// Detect user's country from Vercel geo header (available in production).
-// In dev, falls back to 'KE'.
-function useUserCountry(): string {
-  const [country, setCountry] = useState<string>('KE');
-
-  useEffect(() => {
-    fetch(`${API_URL}/auth/me`, { credentials: 'include' })
-      .then(r => r.json())
-      .then(data => {
-        if (data?.user?.country) setCountry(data.user.country);
-      })
-      .catch(() => {/* keep default */});
-  }, []);
-
-  return country;
-}
+// Approximate local currency rates vs USD (for display only — not financial).
+const LOCAL_RATES: Record<string, { symbol: string; rate: number; name: string }> = {
+  KE: { symbol: 'KES', rate: 130,   name: 'Kenyan Shilling'   },
+  NG: { symbol: 'NGN', rate: 1600,  name: 'Nigerian Naira'    },
+  GH: { symbol: 'GHS', rate: 15,    name: 'Ghanaian Cedi'     },
+  TZ: { symbol: 'TZS', rate: 2700,  name: 'Tanzanian Shilling'},
+  UG: { symbol: 'UGX', rate: 3800,  name: 'Ugandan Shilling'  },
+  ZA: { symbol: 'ZAR', rate: 19,    name: 'South African Rand'},
+  US: { symbol: 'USD', rate: 1,     name: 'US Dollar'         },
+  GB: { symbol: 'GBP', rate: 0.79,  name: 'British Pound'     },
+  CA: { symbol: 'CAD', rate: 1.37,  name: 'Canadian Dollar'   },
+  AU: { symbol: 'AUD', rate: 1.55,  name: 'Australian Dollar' },
+};
 
 const COUNTRY_NAMES: Record<string, string> = {
   KE: 'Kenya', US: 'United States', GB: 'United Kingdom',
@@ -58,45 +55,73 @@ function countryName(code: string): string {
   return COUNTRY_NAMES[code] ?? code;
 }
 
-// ── Country badge ────────────────────────────────────────────
+function formatUsd(usd: number): string {
+  return `$${usd.toFixed(2)}`;
+}
 
-function CountryBadge({ country, userCountry }: { country: string | null; userCountry: string }) {
-  if (!country) return null;
-  const available = country === userCountry;
-  return (
-    <span className={`opp-country-badge${available ? ' opp-country-available' : ' opp-country-unavailable'}`}>
-      <MapPin size={10} />
-      {countryName(country)}
-    </span>
-  );
+function formatLocal(usd: number, countryCode: string): string | null {
+  const rate = LOCAL_RATES[countryCode];
+  if (!rate || rate.symbol === 'USD') return null;
+  const val = usd * rate.rate;
+  const formatted = val >= 1000
+    ? `${rate.symbol} ${(val / 1000).toFixed(1)}k`
+    : `${rate.symbol} ${val.toFixed(0)}`;
+  return formatted;
 }
 
 // ── Survey card ──────────────────────────────────────────────
+
+interface ExtendedSurveyOpportunity extends SurveyOpportunity {
+  cpiUsd?: number;
+  surveyCountry?: string;
+  userCountry?: string;
+  eligible?: boolean;
+}
 
 function SurveyCard({
   offer,
   onStart,
   starting,
-  userCountry,
 }: {
-  offer: SurveyOpportunity;
+  offer: ExtendedSurveyOpportunity;
   onStart: (id: string) => void;
   starting: boolean;
-  userCountry: string;
 }) {
-  const offerCountry = (offer as SurveyOpportunity & { country?: string }).country ?? null;
-  const regionBlocked = offerCountry !== null && offerCountry !== userCountry;
+  const eligible = offer.eligible !== false;
+  const surveyCountry = offer.surveyCountry ?? 'US';
+  const userCountry = offer.userCountry ?? 'US';
+  const cpiUsd = offer.cpiUsd ?? 0;
+  const localStr = formatLocal(cpiUsd, userCountry);
+
+  const categoryDescriptions: Record<string, string> = {
+    'Technology':    'Share your opinions on tech products, apps, and digital services.',
+    'Health':        'Help improve healthcare by sharing your health experiences.',
+    'Finance':       'Share insights on banking, investing, and financial habits.',
+    'Food':          'Rate food products, restaurants, and eating habits.',
+    'Entertainment': 'Share your views on movies, music, and streaming services.',
+    'Travel':        'Tell us about your travel preferences and experiences.',
+    'Retail':        'Share your shopping habits and product preferences.',
+    'Automotive':    'Share your views on cars, driving, and transportation.',
+    'Education':     'Help shape learning by sharing your education experiences.',
+  };
+
+  const description = offer.category && categoryDescriptions[offer.category]
+    ? categoryDescriptions[offer.category]
+    : 'Answer a short set of questions and earn rewards upon completion.';
 
   return (
-    <article className={`opp-card${regionBlocked ? ' opp-card-dimmed' : ''}`}>
+    <article className={`opp-card${!eligible ? ' opp-card-ineligible' : ''}`}>
+      {/* Header row */}
       <div className="opp-card-header">
         <span className="av-badge av-badge-blue">Survey</span>
-        <span className="opp-reward">
-          <Coins size={14} />
-          {offer.rewardAmount.toLocaleString()} {offer.rewardUnit}
-        </span>
+        {!eligible && (
+          <span className="opp-ineligible-badge">
+            <Lock size={10} /> Region locked
+          </span>
+        )}
       </div>
 
+      {/* Title */}
       <h3 className="opp-card-title">
         {offer.title && offer.title !== 'Survey opportunity'
           ? offer.title
@@ -105,6 +130,31 @@ function SurveyCard({
             : 'Opinion survey'}
       </h3>
 
+      {/* Description */}
+      <p className="opp-card-desc">{description}</p>
+
+      {/* Reward block */}
+      <div className="opp-reward-block">
+        <div className="opp-reward-primary">
+          <Coins size={15} />
+          <span>{offer.rewardAmount.toLocaleString()}</span>
+          <span className="opp-reward-unit">{offer.rewardUnit}</span>
+        </div>
+        {cpiUsd > 0 && (
+          <div className="opp-reward-usd">
+            <DollarSign size={11} />
+            {formatUsd(cpiUsd)}
+            {localStr && (
+              <span className="opp-reward-local">
+                <TrendingUp size={10} />
+                ≈ {localStr}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Meta */}
       <div className="opp-card-meta">
         {offer.estimatedMinutes ? (
           <span className="opp-meta-item">
@@ -120,32 +170,34 @@ function SurveyCard({
         {offer.category && (
           <span className="opp-meta-item opp-meta-category">{offer.category}</span>
         )}
-        <CountryBadge country={offerCountry} userCountry={userCountry} />
       </div>
 
-      {regionBlocked ? (
+      {/* Ineligible reason or qualification notice */}
+      {!eligible ? (
         <div className="opp-region-block">
           <Globe size={13} />
-          <span>Not available in your region ({countryName(userCountry)}). This survey is for {countryName(offerCountry!)} users.</span>
+          <div>
+            <strong>Not available in {countryName(userCountry)}</strong>
+            <p>This survey targets {countryName(surveyCountry)} residents. You can view it but cannot start it from your location.</p>
+          </div>
         </div>
       ) : (
         <div className="opp-card-notice">
           <Info size={12} />
-          <span>Qualification is determined by the survey provider. Not all users will qualify for every survey.</span>
+          <span>Qualification is determined by the survey provider. Not all users qualify for every survey.</span>
         </div>
       )}
 
       <button
-        className="av-btn av-btn-primary opp-card-cta"
-        onClick={() => onStart(offer.id)}
-        disabled={starting || regionBlocked}
-        aria-label={`Start ${offer.title ?? 'survey'}`}
-        title={regionBlocked ? `Not available in ${countryName(userCountry)}` : undefined}
+        className={`opp-card-cta${eligible ? ' av-btn av-btn-primary' : ' av-btn av-btn-secondary opp-cta-locked'}`}
+        onClick={() => eligible && onStart(offer.id)}
+        disabled={starting || !eligible}
+        aria-label={eligible ? `Start ${offer.title ?? 'survey'}` : `Not available in ${countryName(userCountry)}`}
       >
         {starting ? (
           <><RefreshCw size={14} className="av-spin" /> Opening survey...</>
-        ) : regionBlocked ? (
-          <><Globe size={14} /> Not in your region</>
+        ) : !eligible ? (
+          <><Lock size={14} /> Not available in your region</>
         ) : (
           <>Start survey <ArrowUpRight size={14} /></>
         )}
@@ -168,8 +220,8 @@ function OfferwallCard({ offer }: { offer: OfferwallOffer }) {
     <article className="opp-card">
       <div className="opp-card-header">
         <span className="av-badge av-badge-green">Offer</span>
-        <span className="opp-reward">
-          <Coins size={14} />
+        <span className="opp-reward-pill">
+          <Coins size={12} />
           {offer.currencyAmount.toLocaleString()} {offer.currencyName}
         </span>
       </div>
@@ -206,12 +258,16 @@ function SurveyFlowOverlay({
   loading,
   error,
 }: {
-  offer: SurveyOpportunity;
+  offer: ExtendedSurveyOpportunity;
   onCancel: () => void;
   onConfirm: () => void;
   loading: boolean;
   error: string;
 }) {
+  const cpiUsd = offer.cpiUsd ?? 0;
+  const userCountry = offer.userCountry ?? 'US';
+  const localStr = formatLocal(cpiUsd, userCountry);
+
   return (
     <div className="opp-overlay" role="dialog" aria-modal="true" aria-label="Survey details">
       <div className="opp-overlay-card">
@@ -222,7 +278,14 @@ function SurveyFlowOverlay({
 
         <div className="opp-overlay-reward">
           <Coins size={20} />
-          <span>{offer.rewardAmount.toLocaleString()} {offer.rewardUnit}</span>
+          <div className="opp-overlay-reward-main">
+            <span className="opp-overlay-reward-pts">{offer.rewardAmount.toLocaleString()} {offer.rewardUnit}</span>
+            {cpiUsd > 0 && (
+              <span className="opp-overlay-reward-usd">
+                {formatUsd(cpiUsd)}{localStr ? ` · ≈ ${localStr}` : ''}
+              </span>
+            )}
+          </div>
           <span className="opp-overlay-reward-label">if you qualify and complete</span>
         </div>
 
@@ -283,6 +346,8 @@ function SkeletonGrid() {
         <div key={i} className="opp-card-skeleton">
           <div className="av-skeleton" style={{ height: 18, width: '40%' }} />
           <div className="av-skeleton" style={{ height: 22, width: '80%', marginTop: 12 }} />
+          <div className="av-skeleton" style={{ height: 14, width: '90%', marginTop: 6 }} />
+          <div className="av-skeleton" style={{ height: 48, width: '60%', marginTop: 10, borderRadius: 12 }} />
           <div className="av-skeleton" style={{ height: 14, width: '55%', marginTop: 8 }} />
           <div className="av-skeleton" style={{ height: 42, marginTop: 'auto' }} />
         </div>
@@ -294,13 +359,9 @@ function SkeletonGrid() {
 // ── Main page ────────────────────────────────────────────────
 
 export default function Opportunities() {
-  const userCountry = useUserCountry();
-
   const [tab, setTab] = useState<Tab>('surveys');
-  const [countryFilter, setCountryFilter] = useState<string>('all');
-  const [showFilterMenu, setShowFilterMenu] = useState(false);
 
-  const [surveys, setSurveys] = useState<SurveyOpportunity[]>([]);
+  const [surveys, setSurveys] = useState<ExtendedSurveyOpportunity[]>([]);
   const [surveysLoading, setSurveysLoading] = useState(true);
   const [surveysError, setSurveysError] = useState('');
 
@@ -309,7 +370,7 @@ export default function Opportunities() {
   const [owError, setOwError] = useState('');
   const [owLoaded, setOwLoaded] = useState(false);
 
-  const [selectedSurvey, setSelectedSurvey] = useState<SurveyOpportunity | null>(null);
+  const [selectedSurvey, setSelectedSurvey] = useState<ExtendedSurveyOpportunity | null>(null);
   const [startingId, setStartingId] = useState<string | null>(null);
   const [startError, setStartError] = useState('');
 
@@ -318,7 +379,7 @@ export default function Opportunities() {
     setSurveysError('');
     try {
       const results = await getSurveyOpportunities();
-      setSurveys(results);
+      setSurveys(results as ExtendedSurveyOpportunity[]);
     } catch (err) {
       setSurveysError(err instanceof Error ? err.message : 'Unable to load surveys.');
     } finally {
@@ -351,19 +412,6 @@ export default function Opportunities() {
     if (tab === 'offerwall' && !owLoaded) void loadOfferwall();
   }, [tab, owLoaded, loadOfferwall]);
 
-  // Collect unique countries from surveys for the filter.
-  const surveyCountries = Array.from(
-    new Set(
-      surveys
-        .map(s => (s as SurveyOpportunity & { country?: string }).country)
-        .filter((c): c is string => typeof c === 'string')
-    )
-  );
-
-  const filteredSurveys = countryFilter === 'all'
-    ? surveys
-    : surveys.filter(s => (s as SurveyOpportunity & { country?: string }).country === countryFilter);
-
   function handleSelectSurvey(id: string) {
     const offer = surveys.find(s => s.id === id);
     if (offer) { setSelectedSurvey(offer); setStartError(''); }
@@ -386,6 +434,8 @@ export default function Opportunities() {
   }
 
   const isRefreshing = tab === 'surveys' ? surveysLoading : owLoading;
+  const eligibleCount = surveys.filter(s => s.eligible !== false).length;
+  const ineligibleCount = surveys.length - eligibleCount;
 
   return (
     <AppShell>
@@ -404,53 +454,18 @@ export default function Opportunities() {
         <div className="av-page-heading">
           <span className="av-eyebrow"><LayoutGrid size={12} /> Earn</span>
           <h1>Opportunities</h1>
-          <p>Complete surveys and offers to earn rewards.</p>
+          <p>Complete surveys and offers to earn rewards. Rewards shown in points and USD equivalent.</p>
         </div>
 
-        <div className="opp-header-actions">
-          {tab === 'surveys' && surveyCountries.length > 0 && (
-            <div className="opp-filter-wrap">
-              <button
-                className={`av-btn av-btn-secondary opp-filter-btn${showFilterMenu ? ' active' : ''}`}
-                onClick={() => setShowFilterMenu(v => !v)}
-                aria-label="Filter by country"
-              >
-                <Filter size={14} />
-                {countryFilter === 'all' ? 'All regions' : countryName(countryFilter)}
-              </button>
-              {showFilterMenu && (
-                <div className="opp-filter-menu" role="listbox">
-                  <button
-                    className={`opp-filter-option${countryFilter === 'all' ? ' selected' : ''}`}
-                    onClick={() => { setCountryFilter('all'); setShowFilterMenu(false); }}
-                  >
-                    <Globe size={13} /> All regions
-                  </button>
-                  {surveyCountries.map(c => (
-                    <button
-                      key={c}
-                      className={`opp-filter-option${countryFilter === c ? ' selected' : ''}`}
-                      onClick={() => { setCountryFilter(c); setShowFilterMenu(false); }}
-                    >
-                      <MapPin size={13} /> {countryName(c)}
-                      {c === userCountry && <span className="opp-filter-yours">your region</span>}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          <button
-            className="av-btn av-btn-secondary"
-            onClick={() => tab === 'surveys' ? loadSurveys() : loadOfferwall()}
-            disabled={isRefreshing}
-            aria-label="Refresh"
-          >
-            <RefreshCw size={14} className={isRefreshing ? 'av-spin' : ''} />
-            <span className="opp-refresh-label">Refresh</span>
-          </button>
-        </div>
+        <button
+          className="av-btn av-btn-secondary"
+          onClick={() => tab === 'surveys' ? loadSurveys() : loadOfferwall()}
+          disabled={isRefreshing}
+          aria-label="Refresh"
+        >
+          <RefreshCw size={14} className={isRefreshing ? 'av-spin' : ''} />
+          <span className="opp-refresh-label">Refresh</span>
+        </button>
       </div>
 
       {/* Tabs */}
@@ -501,32 +516,23 @@ export default function Opportunities() {
               <div className="opp-info-bar">
                 <Info size={13} />
                 <span>
-                  {filteredSurveys.length} survey{filteredSurveys.length !== 1 ? 's' : ''}
-                  {countryFilter !== 'all' ? ` in ${countryName(countryFilter)}` : ''} · Rewards credited after provider verification
+                  {eligibleCount > 0
+                    ? `${eligibleCount} available in your region`
+                    : 'No surveys in your region right now'}
+                  {ineligibleCount > 0 && ` · ${ineligibleCount} from other regions (view only)`}
+                  {' · Rewards credited after provider verification'}
                 </span>
               </div>
-              {filteredSurveys.length === 0 ? (
-                <div className="av-empty">
-                  <div className="av-empty-icon"><Globe size={22} /></div>
-                  <h3>No surveys for this region</h3>
-                  <p>Try "All regions" to see surveys from other countries — you can still view them, but you'll need to be in the right region to start them.</p>
-                  <button className="av-btn av-btn-secondary" onClick={() => setCountryFilter('all')}>
-                    Show all regions
-                  </button>
-                </div>
-              ) : (
-                <div className="opp-grid">
-                  {filteredSurveys.map(offer => (
-                    <SurveyCard
-                      key={offer.id}
-                      offer={offer}
-                      onStart={handleSelectSurvey}
-                      starting={startingId === offer.id}
-                      userCountry={userCountry}
-                    />
-                  ))}
-                </div>
-              )}
+              <div className="opp-grid">
+                {surveys.map(offer => (
+                  <SurveyCard
+                    key={offer.id}
+                    offer={offer}
+                    onStart={handleSelectSurvey}
+                    starting={startingId === offer.id}
+                  />
+                ))}
+              </div>
             </>
           )}
         </div>

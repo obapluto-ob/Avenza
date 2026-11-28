@@ -564,11 +564,12 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .av-nav-links { display: none; }
   .av-nav-toggle { display: flex; }
   .av-mobile-nav { display: flex; }
-  .av-page-content { padding: 20px 16px 80px; }
+  /* 64px nav + 16px gap + env(safe-area-inset-bottom) */
+  .av-page-content { padding: 20px 16px calc(80px + env(safe-area-inset-bottom)); }
 }
 
 @media (max-width: 480px) {
-  .av-page-content { padding: 16px 12px 80px; }
+  .av-page-content { padding: 16px 12px calc(80px + env(safe-area-inset-bottom)); }
   .av-tabs { width: 100%; }
   .av-tab { flex: 1; justify-content: center; }
 }

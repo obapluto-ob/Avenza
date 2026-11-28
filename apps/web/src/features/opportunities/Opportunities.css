@@ -37,7 +37,7 @@
 /* ── Grid ── */
 .opp-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
   gap: 16px;
 }
 
@@ -59,6 +59,17 @@
   box-shadow: var(--shadow-brand);
 }
 
+.opp-card-ineligible {
+  opacity: 0.75;
+  border-style: dashed;
+}
+
+.opp-card-ineligible:hover {
+  border-color: rgba(255,255,255,0.1);
+  transform: none;
+  box-shadow: none;
+}
+
 .opp-card-header {
   display: flex;
   align-items: center;
@@ -66,16 +77,21 @@
   gap: 8px;
 }
 
-.opp-reward {
-  display: flex;
+/* ── Ineligible badge ── */
+.opp-ineligible-badge {
+  display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-family: var(--font-mono);
-  font-size: 13px;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--r-full);
+  font-size: 10px;
   font-weight: 600;
-  color: var(--c-brand);
+  background: rgba(245,158,11,0.1);
+  color: #fcd34d;
+  border: 1px solid rgba(245,158,11,0.2);
 }
 
+/* ── Card title ── */
 .opp-card-title {
   font-size: 15px;
   font-weight: 700;
@@ -84,6 +100,7 @@
   letter-spacing: -0.2px;
 }
 
+/* ── Card description ── */
 .opp-card-desc {
   font-size: 12px;
   color: var(--c-text-2);
@@ -94,6 +111,66 @@
   overflow: hidden;
 }
 
+/* ── Reward block ── */
+.opp-reward-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  background: var(--c-brand-subtle);
+  border: 1px solid rgba(16,185,129,0.15);
+  border-radius: var(--r-lg);
+}
+
+.opp-reward-primary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--c-brand);
+}
+
+.opp-reward-unit {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--c-text-brand);
+  opacity: 0.8;
+}
+
+.opp-reward-usd {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--c-text-2);
+}
+
+.opp-reward-local {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 4px;
+  padding: 1px 6px;
+  background: rgba(255,255,255,0.05);
+  border-radius: var(--r-full);
+  font-size: 10px;
+  color: var(--c-text-3);
+}
+
+/* ── Reward pill (offerwall) ── */
+.opp-reward-pill {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-brand);
+}
+
+/* ── Card meta ── */
 .opp-card-meta {
   display: flex;
   flex-wrap: wrap;
@@ -118,6 +195,7 @@
   color: var(--c-text-2);
 }
 
+/* ── Card notice ── */
 .opp-card-notice {
   display: flex;
   align-items: flex-start;
@@ -132,10 +210,47 @@
 
 .opp-card-notice svg { flex-shrink: 0; margin-top: 1px; color: var(--c-text-3); }
 
+/* ── Region block ── */
+.opp-region-block {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  background: rgba(245,158,11,0.06);
+  border: 1px solid rgba(245,158,11,0.15);
+  border-radius: var(--r-md);
+  font-size: 11px;
+  color: #fcd34d;
+  line-height: 1.5;
+}
+
+.opp-region-block svg { flex-shrink: 0; margin-top: 2px; }
+
+.opp-region-block strong {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.opp-region-block p {
+  margin: 0;
+  font-size: 11px;
+  color: rgba(252,211,77,0.75);
+  line-height: 1.5;
+}
+
+/* ── CTA button ── */
 .opp-card-cta {
   margin-top: auto;
   width: 100%;
   min-height: 44px;
+}
+
+.opp-cta-locked {
+  opacity: 0.5 !important;
+  cursor: not-allowed !important;
+  pointer-events: none;
 }
 
 /* ── Skeleton card ── */
@@ -147,7 +262,7 @@
   background: var(--c-surface);
   border: 1px solid var(--c-border);
   border-radius: var(--r-xl);
-  min-height: 220px;
+  min-height: 260px;
 }
 
 /* ── Survey flow overlay ── */
@@ -188,15 +303,30 @@
 .opp-overlay-reward {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   padding: 14px 16px;
   background: var(--c-success-bg);
   border: 1px solid rgba(16,185,129,0.2);
   border-radius: var(--r-lg);
+  color: var(--c-brand);
+}
+
+.opp-overlay-reward-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.opp-overlay-reward-pts {
   font-family: var(--font-mono);
   font-size: 18px;
   font-weight: 700;
   color: var(--c-brand);
+}
+
+.opp-overlay-reward-usd {
+  font-size: 12px;
+  color: var(--c-text-2);
 }
 
 .opp-overlay-reward-label {
@@ -205,6 +335,7 @@
   font-weight: 400;
   color: var(--c-text-2);
   margin-left: auto;
+  text-align: right;
 }
 
 .opp-overlay-steps {
@@ -258,121 +389,12 @@
 /* ── Refresh label ── */
 .opp-refresh-label { display: inline; }
 
-/* ── Header actions ── */
-.opp-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-/* ── Country badge ── */
-.opp-country-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: var(--r-full);
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.opp-country-available {
-  background: var(--c-success-bg);
-  color: var(--c-success);
-  border: 1px solid rgba(16,185,129,0.2);
-}
-
-.opp-country-unavailable {
-  background: var(--c-surface-3);
-  color: var(--c-text-3);
-  border: 1px solid var(--c-border);
-}
-
-/* ── Region blocked state ── */
-.opp-card-dimmed {
-  opacity: 0.7;
-}
-
-.opp-region-block {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 8px 10px;
-  background: rgba(245,158,11,0.06);
-  border: 1px solid rgba(245,158,11,0.15);
-  border-radius: var(--r-sm);
-  font-size: 11px;
-  color: #fcd34d;
-  line-height: 1.5;
-}
-
-.opp-region-block svg { flex-shrink: 0; margin-top: 1px; }
-
-/* ── Country filter ── */
-.opp-filter-wrap {
-  position: relative;
-}
-
-.opp-filter-btn.active {
-  border-color: var(--c-brand);
-  color: var(--c-brand);
-}
-
-.opp-filter-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 50;
-  min-width: 180px;
-  background: var(--c-surface-2);
-  border: 1px solid var(--c-border);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow-lg);
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.opp-filter-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 12px;
-  border-radius: var(--r-md);
-  font-size: 13px;
-  color: var(--c-text-2);
-  transition: background var(--t-fast), color var(--t-fast);
-  text-align: left;
-}
-
-.opp-filter-option:hover {
-  background: rgba(255,255,255,0.05);
-  color: var(--c-text);
-}
-
-.opp-filter-option.selected {
-  background: var(--c-brand-subtle);
-  color: var(--c-brand);
-}
-
-.opp-filter-yours {
-  margin-left: auto;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--c-brand);
-  background: var(--c-brand-subtle);
-  padding: 1px 6px;
-  border-radius: var(--r-full);
-}
-
 /* ── Responsive ── */
 @media (max-width: 768px) {
   .opp-page-header { flex-wrap: wrap; }
   .opp-grid { grid-template-columns: 1fr; }
   .opp-overlay-card { padding: 22px 18px; }
-  .opp-overlay-reward { font-size: 15px; }
+  .opp-overlay-reward-pts { font-size: 15px; }
 }
 
 @media (max-width: 480px) {

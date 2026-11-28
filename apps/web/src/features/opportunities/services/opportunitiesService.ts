@@ -7,6 +7,10 @@ export interface SurveyOpportunity {
   estimatedMinutes: number | null;
   rewardAmount: number;
   rewardUnit: string;
+  cpiUsd?: number;
+  surveyCountry?: string;
+  userCountry?: string;
+  eligible?: boolean;
 }
 
 interface OffersResponse {
@@ -26,9 +30,7 @@ export async function getSurveyOpportunities(): Promise<SurveyOpportunity[]> {
   const response = await fetch(`${API_URL}/mypinio/offers`, {
     method: 'GET',
     credentials: 'include',
-    headers: {
-      Accept: 'application/json'
-    }
+    headers: { Accept: 'application/json' }
   });
 
   const data: OffersResponse = await response.json();
@@ -40,17 +42,13 @@ export async function getSurveyOpportunities(): Promise<SurveyOpportunity[]> {
   return data.offers ?? [];
 }
 
-export async function startSurvey(
-  offerId: string
-): Promise<StartSurveyResponse> {
+export async function startSurvey(offerId: string): Promise<StartSurveyResponse> {
   const response = await fetch(
     `${API_URL}/mypinio/offers/${encodeURIComponent(offerId)}/start`,
     {
       method: 'POST',
       credentials: 'include',
-      headers: {
-        Accept: 'application/json'
-      }
+      headers: { Accept: 'application/json' }
     }
   );
 
