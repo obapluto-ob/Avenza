@@ -43,6 +43,7 @@ import Opportunities from './features/opportunities/Opportunities';
 
 import WalletPage from './wallet/WalletPage';
 import ProfilePage from './profile/ProfilePage';
+import RecoverPage from './features/auth/components/RecoverPage';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -1286,6 +1287,9 @@ function Login() {
             <p className="av-switch">
               New to Avenza? <Link to="/register">Create an account</Link>
             </p>
+            <p className="av-switch" style={{ marginTop: 4 }}>
+              Lost your passkey? <Link to="/recover">Recover account</Link>
+            </p>
           </>
         ) : (
           <>
@@ -1334,6 +1338,11 @@ function AppRoutes() {
         path="/login"
         element={<Login />}
       />
+
+      <Route
+        path="/recover"
+        element={<RecoverPage />}
+      />
       {/* Protected application routes */}
       <Route
         path="/survey-profile"
@@ -1370,7 +1379,7 @@ function AppRoutes() {
         }
       />
 
-      {/*Unknown routes */}
+      {/* Unknown routes */}
       <Route
         path="*"
         element={<Navigate to="/register" replace />}

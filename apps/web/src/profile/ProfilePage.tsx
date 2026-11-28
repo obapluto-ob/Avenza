@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
+  startRegistration, browserSupportsWebAuthn
+} from '@simplewebauthn/browser';
+import {
   UserRound, ShieldCheck, LogOut, ChevronRight,
   FileText, HelpCircle, Mail,
-  CheckCircle2, LoaderCircle, Key, Coins
+  CheckCircle2, LoaderCircle, Key, Coins,
+  AlertTriangle, RefreshCw, PlusCircle, Fingerprint
 } from 'lucide-react';
 
 import AppShell from '../components/AppShell';
@@ -27,6 +31,19 @@ export default function ProfilePage() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
+  // Recovery codes
+  const [codesRemaining, setCodesRemaining] = useState<number | null>(null);
+  const [showRegenConfirm, setShowRegenConfirm] = useState(false);
+  const [regenLoading, setRegenLoading] = useState(false);
+  const [newCodes, setNewCodes] = useState<string[]>([]);
+  const [codesCopied, setCodesCopied] = useState(false);
+  const [regenError, setRegenError] = useState('');
+
+  // Add passkey
+  const [addPasskeyLoading, setAddPasskeyLoading] = useState(false);
+  const [addPasskeySuccess, setAddPasskeySuccess] = useState('');
+  const [addPasskeyError, setAddPasskeyError] = useState('');
+
   useEffect(() => {
     fetch(`${API_URL}/auth/me`, { credentials: 'include' })
       .then(r => r.json())
@@ -36,27 +53,88 @@ export default function ProfilePage() {
       })
       .catch(() => navigate('/login', { replace: true }))
       .finally(() => setLoading(false));
+
+    fetch(`${API_URL}/auth/recovery-codes/status`, { credentials: 'include' })
+      .then(r => r.json())
+      .then(d => { if (d.success) setCodesRemaining(d.remaining); })
+      .catch(() => {});
   }, [navigate]);
 
   async function handleLogout() {
     setLoggingOut(true);
     try {
-      await fetch(`${API_URL}/auth/logout`, {
+      await fetch(`${API_URL}/auth/logout`, { method: 'POST', credentials: 'include' });
+    } catch { /* clear cookie regardless */ }
+    navigate('/login', { replace: true });
+  }
+
+  async function handleRegenCodes() {
+    setRegenLoading(true);
+    setRegenError('');
+    try {
+      const res = await fetch(`${API_URL}/auth/recovery-codes/generate`, {
+        method: 'POST', credentials: 'include'
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to generate codes.');
+      setNewCodes(data.recoveryCodes);
+      setCodesRemaining(8);
+      setShowRegenConfirm(false);
+    } catch (err) {
+      setRegenError(err instanceof Error ? err.message : 'Something went wrong.');
+    } finally {
+      setRegenLoading(false);
+    }
+  }
+
+  function copyNewCodes() {
+    navigator.clipboard.writeText(newCodes.join('\n')).then(() => {
+      setCodesCopied(true);
+      setTimeout(() => setCodesCopied(false), 2500);
+    }).catch(() => {});
+  }
+
+  async function handleAddPasskey() {
+    setAddPasskeyError('');
+    setAddPasskeySuccess('');
+    if (!browserSupportsWebAuthn()) {
+      setAddPasskeyError('Passkeys require HTTPS. Use the production site.');
+      return;
+    }
+    setAddPasskeyLoading(true);
+    try {
+      const optRes = await fetch(`${API_URL}/auth/passkey/add`, {
+        method: 'POST', credentials: 'include'
+      });
+      const optData = await optRes.json();
+      if (!optRes.ok || !optData.success) throw new Error(optData.message || 'Unable to start passkey registration.');
+
+      const credential = await startRegistration({ optionsJSON: optData.options });
+
+      const verRes = await fetch(`${API_URL}/auth/passkey/add/verify`, {
         method: 'POST',
         credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pendingId: optData.pendingId, response: credential })
       });
-    } catch {
-      // Even if the request fails, clear the session client-side.
+      const verData = await verRes.json();
+      if (!verRes.ok || !verData.success) throw new Error(verData.message || 'Passkey registration failed.');
+      setAddPasskeySuccess('Passkey added to this device successfully.');
+    } catch (err) {
+      if (err instanceof Error && err.name === 'NotAllowedError') {
+        setAddPasskeyError('Passkey creation was cancelled.');
+      } else {
+        setAddPasskeyError(err instanceof Error ? err.message : 'Something went wrong.');
+      }
+    } finally {
+      setAddPasskeyLoading(false);
     }
-    navigate('/login', { replace: true });
   }
 
   if (loading) {
     return (
       <AppShell>
-        <div className="prf-loading">
-          <LoaderCircle size={24} className="av-spin" />
-        </div>
+        <div className="prf-loading"><LoaderCircle size={24} className="av-spin" /></div>
       </AppShell>
     );
   }
@@ -64,6 +142,8 @@ export default function ProfilePage() {
   if (!user) return null;
 
   const initial = user.displayName.charAt(0).toUpperCase();
+  const codesLow = codesRemaining !== null && codesRemaining <= 2;
+  const codesNone = codesRemaining === 0;
 
   return (
     <AppShell>
@@ -88,9 +168,7 @@ export default function ProfilePage() {
           <div className="prf-list av-card">
 
             <Link to="/survey-profile" className="prf-item">
-              <div className="prf-item-icon prf-icon-blue">
-                <UserRound size={16} />
-              </div>
+              <div className="prf-item-icon prf-icon-blue"><UserRound size={16} /></div>
               <div className="prf-item-body">
                 <span className="prf-item-label">Survey profile</span>
                 <span className="prf-item-sub">
@@ -103,9 +181,7 @@ export default function ProfilePage() {
             <div className="prf-divider" />
 
             <Link to="/wallet" className="prf-item">
-              <div className="prf-item-icon prf-icon-green">
-                <Coins size={16} />
-              </div>
+              <div className="prf-item-icon prf-icon-green"><Coins size={16} /></div>
               <div className="prf-item-body">
                 <span className="prf-item-label">Wallet &amp; earnings</span>
                 <span className="prf-item-sub">View balance and transaction history</span>
@@ -113,12 +189,44 @@ export default function ProfilePage() {
               <ChevronRight size={16} className="prf-item-arrow" />
             </Link>
 
+          </div>
+        </section>
+
+        {/* Security section */}
+        <section className="prf-section">
+          <h2 className="prf-section-title">Security</h2>
+          <div className="prf-list av-card">
+
+            {/* Add passkey to this device */}
+            <div className="prf-item prf-item-action" onClick={!addPasskeyLoading ? handleAddPasskey : undefined}>
+              <div className="prf-item-icon prf-icon-purple">
+                {addPasskeyLoading ? <LoaderCircle size={16} className="av-spin" /> : <PlusCircle size={16} />}
+              </div>
+              <div className="prf-item-body">
+                <span className="prf-item-label">Add passkey to this device</span>
+                <span className="prf-item-sub">
+                  Sign in on a new phone, laptop or browser without needing a recovery code
+                </span>
+              </div>
+              <Fingerprint size={16} className="prf-item-arrow" />
+            </div>
+
+            {addPasskeySuccess && (
+              <div className="prf-inline-success">
+                <CheckCircle2 size={13} /> {addPasskeySuccess}
+              </div>
+            )}
+            {addPasskeyError && (
+              <div className="prf-inline-error">
+                <AlertTriangle size={13} /> {addPasskeyError}
+              </div>
+            )}
+
             <div className="prf-divider" />
 
+            {/* Passkey status */}
             <div className="prf-item prf-item-static">
-              <div className="prf-item-icon prf-icon-purple">
-                <Key size={16} />
-              </div>
+              <div className="prf-item-icon prf-icon-purple"><Key size={16} /></div>
               <div className="prf-item-body">
                 <span className="prf-item-label">Passkey authentication</span>
                 <span className="prf-item-sub">
@@ -127,6 +235,105 @@ export default function ProfilePage() {
               </div>
             </div>
 
+            <div className="prf-divider" />
+
+            {/* Recovery codes */}
+            <div className="prf-item prf-item-static">
+              <div className={`prf-item-icon ${codesNone ? 'prf-icon-red' : codesLow ? 'prf-icon-warn' : 'prf-icon-green'}`}>
+                <ShieldCheck size={16} />
+              </div>
+              <div className="prf-item-body">
+                <span className="prf-item-label">Recovery codes</span>
+                <span className="prf-item-sub">
+                  {codesRemaining === null
+                    ? 'Loading...'
+                    : codesNone
+                      ? <><AlertTriangle size={11} style={{ color: 'var(--c-error)' }} /> No codes left — generate new ones below</>
+                      : codesLow
+                        ? <><AlertTriangle size={11} style={{ color: 'var(--c-warn)' }} /> {codesRemaining} remaining — consider regenerating</>
+                        : <><CheckCircle2 size={11} style={{ color: 'var(--c-success)' }} /> {codesRemaining} of 8 remaining</>
+                  }
+                </span>
+              </div>
+            </div>
+
+            {/* Show new codes if just generated */}
+            {newCodes.length > 0 && (
+              <div className="prf-recovery-codes-reveal">
+                <div className="prf-recovery-codes-header">
+                  <ShieldCheck size={14} />
+                  <strong>Your new recovery codes — save these now</strong>
+                </div>
+                <p className="prf-recovery-codes-desc">
+                  These codes replace your old ones. Each can only be used once. They won't be shown again.
+                </p>
+                <div className="prf-recovery-codes-grid">
+                  {newCodes.map(code => (
+                    <code key={code} className="prf-recovery-code">{code}</code>
+                  ))}
+                </div>
+                <button className="prf-recovery-copy" onClick={copyNewCodes}>
+                  {codesCopied ? <><CheckCircle2 size={13} /> Copied!</> : 'Copy all codes'}
+                </button>
+              </div>
+            )}
+
+            {/* Regen confirm or button */}
+            {newCodes.length === 0 && (
+              <>
+                <div className="prf-divider" />
+                {!showRegenConfirm ? (
+                  <button
+                    className="prf-item prf-item-action"
+                    onClick={() => setShowRegenConfirm(true)}
+                  >
+                    <div className="prf-item-icon prf-icon-warn"><RefreshCw size={16} /></div>
+                    <div className="prf-item-body">
+                      <span className="prf-item-label">
+                        {codesNone ? 'Generate recovery codes' : 'Regenerate recovery codes'}
+                      </span>
+                      <span className="prf-item-sub">
+                        {codesNone
+                          ? 'You have no codes — generate a new set now'
+                          : 'Replaces all existing unused codes with 8 new ones'}
+                      </span>
+                    </div>
+                    <ChevronRight size={16} className="prf-item-arrow" />
+                  </button>
+                ) : (
+                  <div className="prf-regen-confirm">
+                    <p>
+                      {codesNone
+                        ? 'Generate 8 new recovery codes for your account?'
+                        : 'This will invalidate your existing unused codes and generate 8 new ones. Continue?'}
+                    </p>
+                    {regenError && (
+                      <div className="prf-inline-error"><AlertTriangle size={13} /> {regenError}</div>
+                    )}
+                    <div className="prf-regen-actions">
+                      <button
+                        className="av-btn av-btn-secondary"
+                        onClick={() => { setShowRegenConfirm(false); setRegenError(''); }}
+                        disabled={regenLoading}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        className="av-btn av-btn-primary"
+                        onClick={handleRegenCodes}
+                        disabled={regenLoading}
+                      >
+                        {regenLoading
+                          ? <><LoaderCircle size={14} className="av-spin" /> Generating...</>
+                          : <><RefreshCw size={14} /> Generate codes</>
+                        }
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
           </div>
         </section>
 
@@ -134,41 +341,23 @@ export default function ProfilePage() {
         <section className="prf-section">
           <h2 className="prf-section-title">Support</h2>
           <div className="prf-list av-card">
-
-            <a
-              href="mailto:support@avenza.app"
-              className="prf-item"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <div className="prf-item-icon prf-icon-blue">
-                <Mail size={16} />
-              </div>
+            <a href="mailto:support@avenza.app" className="prf-item" target="_blank" rel="noopener noreferrer">
+              <div className="prf-item-icon prf-icon-blue"><Mail size={16} /></div>
               <div className="prf-item-body">
                 <span className="prf-item-label">Contact support</span>
                 <span className="prf-item-sub">support@avenza.app</span>
               </div>
               <ChevronRight size={16} className="prf-item-arrow" />
             </a>
-
             <div className="prf-divider" />
-
-            <a
-              href="https://avenza.app/help"
-              className="prf-item"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <div className="prf-item-icon prf-icon-blue">
-                <HelpCircle size={16} />
-              </div>
+            <a href="https://avenza.app/help" className="prf-item" target="_blank" rel="noopener noreferrer">
+              <div className="prf-item-icon prf-icon-blue"><HelpCircle size={16} /></div>
               <div className="prf-item-body">
                 <span className="prf-item-label">Help centre</span>
                 <span className="prf-item-sub">FAQs and guides</span>
               </div>
               <ChevronRight size={16} className="prf-item-arrow" />
             </a>
-
           </div>
         </section>
 
@@ -176,68 +365,34 @@ export default function ProfilePage() {
         <section className="prf-section">
           <h2 className="prf-section-title">Legal</h2>
           <div className="prf-list av-card">
-
-            <a
-              href="https://avenza.app/terms"
-              className="prf-item"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <div className="prf-item-icon prf-icon-muted">
-                <FileText size={16} />
-              </div>
-              <div className="prf-item-body">
-                <span className="prf-item-label">Terms of service</span>
-              </div>
+            <a href="https://avenza.app/terms" className="prf-item" target="_blank" rel="noopener noreferrer">
+              <div className="prf-item-icon prf-icon-muted"><FileText size={16} /></div>
+              <div className="prf-item-body"><span className="prf-item-label">Terms of service</span></div>
               <ChevronRight size={16} className="prf-item-arrow" />
             </a>
-
             <div className="prf-divider" />
-
-            <a
-              href="https://avenza.app/privacy"
-              className="prf-item"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <div className="prf-item-icon prf-icon-muted">
-                <ShieldCheck size={16} />
-              </div>
-              <div className="prf-item-body">
-                <span className="prf-item-label">Privacy policy</span>
-              </div>
+            <a href="https://avenza.app/privacy" className="prf-item" target="_blank" rel="noopener noreferrer">
+              <div className="prf-item-icon prf-icon-muted"><ShieldCheck size={16} /></div>
+              <div className="prf-item-body"><span className="prf-item-label">Privacy policy</span></div>
               <ChevronRight size={16} className="prf-item-arrow" />
             </a>
-
           </div>
         </section>
 
         {/* Sign out */}
         <section className="prf-section">
           {!showLogoutConfirm ? (
-            <button
-              className="av-btn av-btn-danger prf-logout-btn"
-              onClick={() => setShowLogoutConfirm(true)}
-            >
-              <LogOut size={15} />
-              Sign out
+            <button className="av-btn av-btn-danger prf-logout-btn" onClick={() => setShowLogoutConfirm(true)}>
+              <LogOut size={15} /> Sign out
             </button>
           ) : (
             <div className="prf-logout-confirm av-card">
               <p>Sign out of your Avenza account on this device?</p>
               <div className="prf-logout-actions">
-                <button
-                  className="av-btn av-btn-secondary"
-                  onClick={() => setShowLogoutConfirm(false)}
-                  disabled={loggingOut}
-                >
+                <button className="av-btn av-btn-secondary" onClick={() => setShowLogoutConfirm(false)} disabled={loggingOut}>
                   Cancel
                 </button>
-                <button
-                  className="av-btn av-btn-danger"
-                  onClick={handleLogout}
-                  disabled={loggingOut}
-                >
+                <button className="av-btn av-btn-danger" onClick={handleLogout} disabled={loggingOut}>
                   {loggingOut
                     ? <><LoaderCircle size={14} className="av-spin" /> Signing out...</>
                     : <><LogOut size={14} /> Sign out</>

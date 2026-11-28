@@ -136,6 +136,8 @@
 .prf-icon-green  { background: rgba(16, 185, 129, 0.15); color: var(--c-brand); }
 .prf-icon-purple { background: rgba(139, 92, 246, 0.15); color: #a78bfa; }
 .prf-icon-muted  { background: var(--c-surface-3); color: var(--c-text-3); }
+.prf-icon-warn   { background: rgba(245, 158, 11, 0.15); color: #fcd34d; }
+.prf-icon-red    { background: rgba(239, 68, 68, 0.15); color: #fca5a5; }
 
 .prf-item-body {
   flex: 1;
@@ -170,7 +172,128 @@
   margin: 0 16px;
 }
 
-/* ── Logout ── */
+.prf-item-action {
+  cursor: pointer;
+  border: none;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+}
+
+.prf-item-action:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+/* ── Inline feedback ── */
+.prf-inline-success {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  font-size: 12px;
+  color: var(--c-success);
+  background: var(--c-success-bg);
+  border-top: 1px solid rgba(16,185,129,0.1);
+}
+
+.prf-inline-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  font-size: 12px;
+  color: #fca5a5;
+  background: var(--c-error-bg);
+  border-top: 1px solid rgba(239,68,68,0.1);
+}
+
+/* ── Recovery codes reveal ── */
+.prf-recovery-codes-reveal {
+  margin: 0 16px 12px;
+  padding: 14px;
+  background: rgba(245,158,11,0.06);
+  border: 1px solid rgba(245,158,11,0.2);
+  border-radius: var(--r-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.prf-recovery-codes-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #f59e0b;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.prf-recovery-codes-desc {
+  font-size: 11px;
+  color: var(--c-text-2);
+  line-height: 1.6;
+  margin: 0;
+}
+
+.prf-recovery-codes-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.prf-recovery-code {
+  display: block;
+  padding: 7px 10px;
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(245,158,11,0.2);
+  border-radius: var(--r-sm);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--c-text);
+  letter-spacing: 1px;
+  text-align: center;
+  user-select: all;
+}
+
+.prf-recovery-copy {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid rgba(245,158,11,0.3);
+  border-radius: var(--r-sm);
+  background: rgba(245,158,11,0.1);
+  color: #f59e0b;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background var(--t-fast);
+}
+
+.prf-recovery-copy:hover { background: rgba(245,158,11,0.18); }
+
+/* ── Regen confirm ── */
+.prf-regen-confirm {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.prf-regen-confirm p {
+  font-size: 13px;
+  color: var(--c-text-2);
+  margin: 0;
+  line-height: 1.6;
+}
+
+.prf-regen-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
 .prf-logout-btn {
   width: 100%;
   justify-content: center;

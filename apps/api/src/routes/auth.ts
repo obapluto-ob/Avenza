@@ -1206,6 +1206,267 @@ router.post('/recover/verify', async (req, res) => {
 
 
 /**
+ * ADD PASSKEY: Register an additional passkey while already authenticated.
+ * Used when a user logs in via recovery on a new device and wants to
+ * permanently add that device's passkey to their account.
+ */
+router.post('/passkey/add', async (req, res) => {
+  const sessionToken = req.cookies?.[SESSION_COOKIE];
+  if (typeof sessionToken !== 'string' || !/^[a-f0-9]{64}$/.test(sessionToken)) {
+    return res.status(401).json({ success: false, message: 'Authentication required.' });
+  }
+  const sessionHash = hash(sessionToken);
+
+  const client = await pool.connect();
+  try {
+    const sessionResult = await client.query(
+      `SELECT user_id FROM public.user_sessions
+       WHERE session_token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW()
+       LIMIT 1`,
+      [sessionHash]
+    );
+    if (!sessionResult.rowCount) {
+      return res.status(401).json({ success: false, message: 'Session expired. Please sign in again.' });
+    }
+    const userId = sessionResult.rows[0].user_id;
+
+    const userResult = await client.query(
+      `SELECT id, username, display_name FROM public.users WHERE id = $1 AND account_status = 'active' LIMIT 1`,
+      [userId]
+    );
+    if (!userResult.rowCount) {
+      return res.status(401).json({ success: false, message: 'Account not found.' });
+    }
+    const user = userResult.rows[0];
+
+    const userHandle = userId.replace(/-/g, '');
+    const userID = Buffer.from(userHandle, 'hex');
+
+    const existingCreds = await client.query(
+      `SELECT credential_id, transports FROM public.passkey_credentials WHERE user_id = $1`,
+      [userId]
+    );
+
+    const options = await generateRegistrationOptions({
+      rpName: RP_NAME,
+      rpID: RP_ID,
+      userID,
+      userName: user.username,
+      userDisplayName: user.display_name,
+      attestationType: 'none',
+      timeout: 60000,
+      excludeCredentials: existingCreds.rows.map(c => ({
+        id: c.credential_id,
+        transports: c.transports
+      })),
+      authenticatorSelection: {
+        residentKey: 'required',
+        userVerification: 'required'
+      }
+    });
+
+    const pendingId = randomUUID();
+    await client.query(
+      `INSERT INTO public.pending_passkey_registrations
+         (id, username, display_name, user_handle, challenge, expires_at, device_token_hash)
+       VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '10 minutes', $6)`,
+      [pendingId, user.username, user.display_name, userId, options.challenge, hash(userId + sessionHash)]
+    );
+
+    return res.status(200).json({ success: true, pendingId, options });
+  } catch (error) {
+    console.error('Passkey add options error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to start passkey registration.' });
+  } finally {
+    client.release();
+  }
+});
+
+router.post('/passkey/add/verify', async (req, res) => {
+  const parsed = verifySchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ success: false, message: 'Invalid request.' });
+  }
+  const { pendingId, response } = parsed.data;
+
+  const sessionToken = req.cookies?.[SESSION_COOKIE];
+  if (typeof sessionToken !== 'string' || !/^[a-f0-9]{64}$/.test(sessionToken)) {
+    return res.status(401).json({ success: false, message: 'Authentication required.' });
+  }
+  const sessionHash = hash(sessionToken);
+
+  const client = await pool.connect();
+  try {
+    const sessionResult = await client.query(
+      `SELECT user_id FROM public.user_sessions
+       WHERE session_token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW() LIMIT 1`,
+      [sessionHash]
+    );
+    if (!sessionResult.rowCount) {
+      return res.status(401).json({ success: false, message: 'Session expired.' });
+    }
+    const userId = sessionResult.rows[0].user_id;
+
+    const pendingResult = await client.query(
+      `SELECT * FROM public.pending_passkey_registrations
+       WHERE id = $1 AND device_token_hash = $2 AND used_at IS NULL AND expires_at > NOW()`,
+      [pendingId, hash(userId + sessionHash)]
+    );
+    if (!pendingResult.rowCount) {
+      return res.status(400).json({ success: false, message: 'Registration session expired. Try again.' });
+    }
+    const pending = pendingResult.rows[0];
+
+    let verification;
+    try {
+      verification = await verifyRegistrationResponse({
+        response: response as RegistrationResponseJSON,
+        expectedChallenge: pending.challenge,
+        expectedOrigin: ORIGIN,
+        expectedRPID: RP_ID,
+        requireUserPresence: true,
+        requireUserVerification: true
+      });
+    } catch {
+      return res.status(400).json({ success: false, message: 'Passkey verification failed.' });
+    }
+
+    if (!verification.verified || !verification.registrationInfo) {
+      return res.status(400).json({ success: false, message: 'Passkey could not be verified.' });
+    }
+
+    const credential = verification.registrationInfo.credential;
+    const userAgent = req.get('user-agent')?.slice(0, 512) || null;
+    const ipAddress = req.ip || null;
+
+    await client.query('BEGIN');
+    await client.query(
+      `UPDATE public.pending_passkey_registrations SET used_at = NOW() WHERE id = $1`,
+      [pendingId]
+    );
+    await client.query(
+      `INSERT INTO public.passkey_credentials
+         (user_id, credential_id, public_key, counter, transports, device_type, backed_up)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (credential_id) DO NOTHING`,
+      [
+        userId, credential.id, Buffer.from(credential.publicKey),
+        credential.counter, credential.transports || [],
+        verification.registrationInfo.credentialDeviceType,
+        verification.registrationInfo.credentialBackedUp
+      ]
+    );
+    await client.query(
+      `INSERT INTO public.security_events (user_id, event_type, metadata, ip_address, user_agent)
+       VALUES ($1, 'passkey_added', $2, $3, $4)`,
+      [userId, JSON.stringify({ deviceType: verification.registrationInfo.credentialDeviceType }), ipAddress, userAgent]
+    );
+    await client.query('COMMIT');
+
+    return res.status(200).json({ success: true, message: 'New passkey added to your account.' });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Passkey add verify error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to add passkey.' });
+  } finally {
+    client.release();
+  }
+});
+
+
+/**
+ * GENERATE RECOVERY CODES: For users who have none (created before recovery codes
+ * were implemented, or who have used all their codes).
+ * Requires active session. Revokes any existing unused codes first.
+ */
+router.post('/recovery-codes/generate', async (req, res) => {
+  const sessionToken = req.cookies?.[SESSION_COOKIE];
+  if (typeof sessionToken !== 'string' || !/^[a-f0-9]{64}$/.test(sessionToken)) {
+    return res.status(401).json({ success: false, message: 'Authentication required.' });
+  }
+  const sessionHash = hash(sessionToken);
+
+  const client = await pool.connect();
+  try {
+    const sessionResult = await client.query(
+      `SELECT user_id FROM public.user_sessions
+       WHERE session_token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW() LIMIT 1`,
+      [sessionHash]
+    );
+    if (!sessionResult.rowCount) {
+      return res.status(401).json({ success: false, message: 'Session expired.' });
+    }
+    const userId = sessionResult.rows[0].user_id;
+
+    await client.query('BEGIN');
+    // Revoke all existing unused codes.
+    await client.query(
+      `UPDATE public.account_recovery_codes SET revoked_at = NOW()
+       WHERE user_id = $1 AND used_at IS NULL AND revoked_at IS NULL`,
+      [userId]
+    );
+
+    const batchId = randomUUID();
+    const plainCodes: string[] = [];
+    for (let i = 0; i < RECOVERY_CODE_COUNT; i++) {
+      const code = generateRecoveryCode();
+      plainCodes.push(code);
+      await client.query(
+        `INSERT INTO public.account_recovery_codes (user_id, batch_id, code_hash) VALUES ($1, $2, $3)`,
+        [userId, batchId, hash(normalizeRecoveryCode(code))]
+      );
+    }
+
+    await client.query(
+      `INSERT INTO public.security_events (user_id, event_type, metadata, ip_address, user_agent)
+       VALUES ($1, 'recovery_codes_regenerated', $2, $3, $4)`,
+      [userId, JSON.stringify({ count: RECOVERY_CODE_COUNT }), req.ip || null, req.get('user-agent')?.slice(0, 512) || null]
+    );
+    await client.query('COMMIT');
+
+    return res.status(200).json({ success: true, recoveryCodes: plainCodes });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Recovery codes generate error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to generate recovery codes.' });
+  } finally {
+    client.release();
+  }
+});
+
+/**
+ * RECOVERY CODES STATUS: Check how many unused codes remain.
+ */
+router.get('/recovery-codes/status', async (req, res) => {
+  const sessionToken = req.cookies?.[SESSION_COOKIE];
+  if (typeof sessionToken !== 'string' || !/^[a-f0-9]{64}$/.test(sessionToken)) {
+    return res.status(401).json({ success: false, message: 'Authentication required.' });
+  }
+  const sessionHash = hash(sessionToken);
+  try {
+    const sessionResult = await pool.query(
+      `SELECT user_id FROM public.user_sessions
+       WHERE session_token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW() LIMIT 1`,
+      [sessionHash]
+    );
+    if (!sessionResult.rowCount) {
+      return res.status(401).json({ success: false, message: 'Session expired.' });
+    }
+    const userId = sessionResult.rows[0].user_id;
+    const result = await pool.query(
+      `SELECT COUNT(*)::int AS remaining FROM public.account_recovery_codes
+       WHERE user_id = $1 AND used_at IS NULL AND revoked_at IS NULL`,
+      [userId]
+    );
+    return res.status(200).json({ success: true, remaining: result.rows[0].remaining });
+  } catch (error) {
+    console.error('Recovery codes status error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to check recovery codes.' });
+  }
+});
+
+
+/**
  * LOGOUT: Revoke the current session.
  */
 router.post('/logout', async (req, res) => {
