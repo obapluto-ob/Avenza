@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ArrowRight,
-  CheckCircle2,
-  LoaderCircle,
-  ShieldCheck,
-  UserRound
+  ArrowRight, CheckCircle2, LoaderCircle,
+  ShieldCheck, UserRound, AlertCircle, Trash2
 } from 'lucide-react';
 
+import AppShell from '../../../components/AppShell';
+import '../../../styles/design-system.css';
 import './SurveyProfile.css';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
@@ -21,37 +20,28 @@ interface SurveyProfileData {
 export default function SurveyProfile() {
   const navigate = useNavigate();
 
-  const [age, setAge] = useState('');
+  const [age, setAge]       = useState('');
   const [gender, setGender] = useState<'male' | 'female' | ''>('');
   const [consent, setConsent] = useState(false);
-
   const [profile, setProfile] = useState<SurveyProfileData | null>(null);
 
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [loading,    setLoading]    = useState(true);
+  const [saving,     setSaving]     = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [saved,      setSaved]      = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
 
   const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
+  const [error,   setError]   = useState('');
 
   useEffect(() => {
     let active = true;
-
-    async function loadProfile() {
+    async function load() {
       try {
-        const response = await fetch(`${API_URL}/survey-profile`, {
-          credentials: 'include'
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(data.message || 'Unable to load your profile.');
-        }
-
+        const res  = await fetch(`${API_URL}/survey-profile`, { credentials: 'include' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Unable to load profile.');
         if (!active) return;
-
         if (data.profile) {
           setProfile(data.profile);
           setAge(String(data.profile.age));
@@ -60,285 +50,211 @@ export default function SurveyProfile() {
           setSaved(Boolean(data.profile.consented_at));
         }
       } catch (err) {
-        if (active) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'Unable to load your survey profile.'
-          );
-        }
+        if (active) setError(err instanceof Error ? err.message : 'Unable to load profile.');
       } finally {
         if (active) setLoading(false);
       }
     }
-
-    loadProfile();
-
-    return () => {
-      active = false;
-    };
+    load();
+    return () => { active = false; };
   }, []);
 
-  async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    setError('');
-    setMessage('');
-
-    if (!age || Number(age) < 18 || Number(age) > 130) {
-      setError('Please enter a valid age.');
-      return;
-    }
-
-    if (!gender) {
-      setError('Please select your gender.');
-      return;
-    }
-
-    if (!consent) {
-      setError('Please provide consent before continuing.');
-      return;
-    }
-
+  async function saveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    setError(''); setMessage('');
+    if (!age || Number(age) < 18 || Number(age) > 130) { setError('Enter a valid age (18–130).'); return; }
+    if (!gender) { setError('Select your gender.'); return; }
+    if (!consent) { setError('Consent is required to continue.'); return; }
     setSaving(true);
-
     try {
-      const response = await fetch(`${API_URL}/survey-profile`, {
-        method: 'PUT',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json'
-        },
-        body: JSON.stringify({
-          age: Number(age),
-          gender,
-          consent: true
-        })
+      const res  = await fetch(`${API_URL}/survey-profile`, {
+        method: 'PUT', credentials: 'include',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ age: Number(age), gender, consent: true }),
       });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Unable to save your profile.');
-      }
-
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Unable to save profile.');
       setProfile(data.profile);
       setSaved(true);
-      setMessage('Your survey profile has been saved successfully.');
+      setMessage('Profile saved successfully.');
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Something went wrong while saving your profile.'
-      );
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
     } finally {
       setSaving(false);
     }
   }
 
   async function withdrawConsent() {
-    const confirmed = window.confirm(
-      'Withdraw survey consent and delete your survey profile?'
-    );
-
-    if (!confirmed) return;
-
-    setError('');
-    setMessage('');
-    setWithdrawing(true);
-
+    setError(''); setMessage(''); setWithdrawing(true);
     try {
-      const response = await fetch(`${API_URL}/survey-profile`, {
-        method: 'DELETE',
-        credentials: 'include'
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Unable to withdraw consent.');
-      }
-
-      setProfile(null);
-      setAge('');
-      setGender('');
-      setConsent(false);
-      setSaved(false);
-
-      setMessage('Your survey profile was deleted and consent withdrawn.');
+      const res  = await fetch(`${API_URL}/survey-profile`, { method: 'DELETE', credentials: 'include' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Unable to withdraw consent.');
+      setProfile(null); setAge(''); setGender(''); setConsent(false); setSaved(false);
+      setMessage('Profile deleted and consent withdrawn.');
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to withdraw consent.'
-      );
+      setError(err instanceof Error ? err.message : 'Unable to withdraw consent.');
     } finally {
-      setWithdrawing(false);
+      setWithdrawing(false); setShowConfirm(false);
     }
   }
 
   if (loading) {
     return (
-      <main className="survey-profile-page">
-        <div className="survey-profile">
-          <LoaderCircle className="av-spinner" size={30} />
-          <p>Preparing your survey profile...</p>
+      <AppShell>
+        <div className="sp-loading">
+          <LoaderCircle size={24} className="av-spin" />
+          <span>Loading your profile...</span>
         </div>
-      </main>
+      </AppShell>
     );
   }
 
   return (
-    <main className="survey-profile-page">
-      <section className="survey-profile">
-
-        <header>
-          <div className="survey-profile-icon">
-            <UserRound size={25} />
-          </div>
-
-          <span className="survey-profile-step">
-            YOUR AVENZA ACCOUNT
-          </span>
-
-          <h1>Let's personalize your experience.</h1>
-
-          <p>
-            Complete your survey profile so we can help match you
-            with relevant earning opportunities.
-          </p>
-        </header>
-
-        {error && (
-          <div className="survey-profile-error" role="alert">
-            {error}
-          </div>
-        )}
-
-        {message && (
-          <div className="survey-profile-message" role="status">
-            {message}
-          </div>
-        )}
-
-        <form onSubmit={saveProfile}>
-          <label htmlFor="survey-age">
-            Your age
-          </label>
-
-          <input
-            id="survey-age"
-            type="number"
-            min="18"
-            max="130"
-            placeholder="Enter your age"
-            value={age}
-            onChange={(event) => {
-              setAge(event.target.value);
-              setSaved(false);
-            }}
-            required
-          />
-
-          <label htmlFor="survey-gender">
-            Gender
-          </label>
-
-          <select
-            id="survey-gender"
-            value={gender}
-            onChange={(event) => {
-              setGender(event.target.value as 'male' | 'female' | '');
-              setSaved(false);
-            }}
-            required
-          >
-            <option value="">Select gender</option>
-            <option value="male">Male</option>
-            <option value="female">Female</option>
-          </select>
-
-          <div className="survey-consent">
-            <ShieldCheck size={23} />
-
-            <h3>Your information and privacy</h3>
-
-            <p>
-              Avenza will share your age and gender with MyPinio
-              to help match you with surveys. These details may
-              be used for survey eligibility and matching.
-            </p>
-
-            <label>
-              <input
-                type="checkbox"
-                checked={consent}
-                onChange={(event) => {
-                  setConsent(event.target.checked);
-                  setSaved(false);
-                }}
-              />
-
-              <span>
-                I understand and agree to share these details
-                with MyPinio for survey matching.
-              </span>
-            </label>
-          </div>
-
-          <button type="submit" disabled={saving}>
-            {saving ? (
-              <>
-                <LoaderCircle size={18} className="av-spinner" />
-                Saving your profile...
-              </>
-            ) : (
-              <>
-                Save survey profile
-                <ArrowRight size={18} />
-              </>
-            )}
-          </button>
-        </form>
-
-        {saved && (
-          <div className="survey-profile-success">
-            <CheckCircle2 size={22} />
-
+    <AppShell>
+      <div className="sp-page">
+        <div className="sp-card av-card">
+          {/* Header */}
+          <div className="sp-header">
+            <div className="sp-icon">
+              <UserRound size={20} />
+            </div>
             <div>
-              <strong>You're all set!</strong>
-              <p>Your survey profile and consent have been saved.</p>
+              <span className="av-eyebrow">Account setup</span>
+              <h1 className="sp-title">Survey profile</h1>
+              <p className="sp-subtitle">
+                Set your profile so we can match you with relevant surveys.
+                Your details are shared only with survey providers.
+              </p>
+            </div>
+          </div>
+
+          <div className="av-divider" />
+
+          {/* Alerts */}
+          {error && (
+            <div className="av-alert av-alert-error" role="alert">
+              <AlertCircle size={15} /> {error}
+            </div>
+          )}
+          {message && (
+            <div className="av-alert av-alert-success" role="status">
+              <CheckCircle2 size={15} /> {message}
+            </div>
+          )}
+
+          {/* Form */}
+          <form onSubmit={saveProfile} className="sp-form">
+            <div className="av-field">
+              <label className="av-label" htmlFor="sp-age">Age</label>
+              <input
+                id="sp-age"
+                className="av-input"
+                type="number"
+                min="18" max="130"
+                placeholder="Your age"
+                value={age}
+                onChange={e => { setAge(e.target.value); setSaved(false); }}
+                required
+              />
+              <span className="av-hint">Must be 18 or older to participate.</span>
+            </div>
+
+            <div className="av-field">
+              <label className="av-label" htmlFor="sp-gender">Gender</label>
+              <select
+                id="sp-gender"
+                className="av-select"
+                value={gender}
+                onChange={e => { setGender(e.target.value as 'male' | 'female' | ''); setSaved(false); }}
+                required
+              >
+                <option value="">Select gender</option>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+              </select>
+            </div>
+
+            {/* Consent block */}
+            <div className="sp-consent">
+              <div className="sp-consent-header">
+                <ShieldCheck size={16} />
+                <strong>Data sharing consent</strong>
+              </div>
+              <p>
+                Avenza will share your age and gender with survey providers (MyPinio)
+                to match you with relevant surveys. This data is used only for eligibility
+                and matching — never sold.
+              </p>
+              <label className="sp-consent-check">
+                <input
+                  type="checkbox"
+                  checked={consent}
+                  onChange={e => { setConsent(e.target.checked); setSaved(false); }}
+                />
+                <span>I agree to share my age and gender with survey providers.</span>
+              </label>
             </div>
 
             <button
-              type="button"
-              onClick={() => navigate('/opportunities')}
+              type="submit"
+              className="av-btn av-btn-primary av-btn-full"
+              disabled={saving}
             >
-              Continue to opportunities
-              <ArrowRight size={18} />
+              {saving ? (
+                <><LoaderCircle size={16} className="av-spin" /> Saving...</>
+              ) : (
+                <>Save profile <ArrowRight size={16} /></>
+              )}
             </button>
-          </div>
-        )}
+          </form>
 
-        {profile && (
-          <button
-            type="button"
-            onClick={withdrawConsent}
-            disabled={withdrawing}
-          >
-            {withdrawing
-              ? 'Withdrawing consent...'
-              : 'Withdraw consent and delete profile'}
-          </button>
-        )}
+          {/* Success CTA */}
+          {saved && (
+            <div className="sp-success">
+              <CheckCircle2 size={18} />
+              <div>
+                <strong>You're all set</strong>
+                <p>Your profile is saved. Head to opportunities to start earning.</p>
+              </div>
+              <button
+                className="av-btn av-btn-primary"
+                onClick={() => navigate('/opportunities')}
+              >
+                Earn now <ArrowRight size={14} />
+              </button>
+            </div>
+          )}
 
-        <footer className="survey-profile-footer">
-          <ShieldCheck size={15} />
-          Your information is handled securely by Avenza.
-        </footer>
-
-      </section>
-    </main>
+          {/* Withdraw consent */}
+          {profile && (
+            <>
+              <div className="av-divider" />
+              {!showConfirm ? (
+                <button
+                  className="av-btn av-btn-danger"
+                  onClick={() => setShowConfirm(true)}
+                  style={{ width: '100%' }}
+                >
+                  <Trash2 size={14} /> Withdraw consent &amp; delete profile
+                </button>
+              ) : (
+                <div className="sp-confirm">
+                  <p>This will delete your survey profile and withdraw consent. Are you sure?</p>
+                  <div className="sp-confirm-actions">
+                    <button className="av-btn av-btn-secondary" onClick={() => setShowConfirm(false)} disabled={withdrawing}>
+                      Cancel
+                    </button>
+                    <button className="av-btn av-btn-danger" onClick={withdrawConsent} disabled={withdrawing}>
+                      {withdrawing ? <><LoaderCircle size={14} className="av-spin" /> Deleting...</> : 'Yes, delete'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </AppShell>
   );
 }
