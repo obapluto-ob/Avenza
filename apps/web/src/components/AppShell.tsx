@@ -1,12 +1,20 @@
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LayoutGrid, Wallet, UserRound, Coins } from 'lucide-react';
 
 interface AppShellProps {
   children: React.ReactNode;
-  username?: string;
-  displayName?: string;
-  balance?: number;
-  balanceUnit?: string;
+}
+
+interface UserMeta {
+  username: string;
+  displayName: string;
+  hasSurveyProfile: boolean;
+}
+
+interface WalletMeta {
+  balance: number;
+  unit: string;
 }
 
 const NAV_ITEMS = [
@@ -15,16 +23,33 @@ const NAV_ITEMS = [
   { to: '/profile',       label: 'Profile', icon: UserRound  },
 ];
 
-export default function AppShell({
-  children,
-  username,
-  displayName,
-  balance,
-  balanceUnit = 'pts',
-}: AppShellProps) {
+const API_URL = import.meta.env.VITE_API_URL || '/api';
+
+export default function AppShell({ children }: AppShellProps) {
   const { pathname } = useLocation();
 
-  const initial = (displayName ?? username ?? 'A').charAt(0).toUpperCase();
+  const [user, setUser] = useState<UserMeta | null>(null);
+  const [wallet, setWallet] = useState<WalletMeta | null>(null);
+
+  useEffect(() => {
+    // Fetch user identity
+    fetch(`${API_URL}/auth/me`, { credentials: 'include' })
+      .then(r => r.json())
+      .then(d => { if (d.success && d.user) setUser(d.user); })
+      .catch(() => {});
+
+    // Fetch wallet balance for nav display
+    fetch(`${API_URL}/wallet/summary`, { credentials: 'include' })
+      .then(r => r.json())
+      .then(d => {
+        if (d.success && d.summary) {
+          setWallet({ balance: d.summary.balance, unit: d.summary.unit });
+        }
+      })
+      .catch(() => {});
+  }, [pathname]); // re-fetch on route change so balance stays fresh
+
+  const initial = (user?.displayName ?? user?.username ?? 'A').charAt(0).toUpperCase();
 
   return (
     <div className="av-shell">
@@ -49,18 +74,16 @@ export default function AppShell({
         </div>
 
         <div className="av-nav-right">
-          {balance !== undefined && (
+          {wallet !== null && (
             <div className="av-nav-balance" aria-label="Wallet balance">
               <Coins size={13} />
-              {balance.toLocaleString()} {balanceUnit}
+              {wallet.balance.toLocaleString()} {wallet.unit}
             </div>
           )}
 
-          {username && (
-            <Link to="/profile" className="av-nav-avatar" aria-label="Profile">
-              {initial}
-            </Link>
-          )}
+          <Link to="/profile" className="av-nav-avatar" aria-label="Profile">
+            {initial}
+          </Link>
         </div>
       </nav>
 

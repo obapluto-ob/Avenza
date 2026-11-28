@@ -42,6 +42,7 @@ import RequireAuth from './features/auth/components/RequireAuth';
 import Opportunities from './features/opportunities/Opportunities';
 
 import WalletPage from './wallet/WalletPage';
+import ProfilePage from './profile/ProfilePage';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -272,7 +273,7 @@ function AuthLayout({ children }: { children: React.ReactNode }) {
           transition={{ delay: 0.9 }}
         >
           <span>Designed for opportunity.</span>
-          <span>Kenya · East Africa</span>
+          <span>Available worldwide</span>
         </motion.div>
       </section>
 
@@ -1160,7 +1161,12 @@ function Login() {
 
       setAccount(result.user);
 
-      navigate('/survey-profile');
+      // If the user already has a survey profile, go straight to opportunities.
+      if (result.user?.hasSurveyProfile) {
+        navigate('/opportunities');
+      } else {
+        navigate('/survey-profile');
+      }
 
     } catch (err) {
       if (err instanceof Error) {
@@ -1351,6 +1357,15 @@ function AppRoutes() {
         element={
           <RequireAuth>
             <WalletPage />
+          </RequireAuth>
+        }
+      />
+
+      <Route
+        path="/profile"
+        element={
+          <RequireAuth>
+            <ProfilePage />
           </RequireAuth>
         }
       />

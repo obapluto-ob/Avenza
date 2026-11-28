@@ -77,14 +77,23 @@ router.get('/summary', async (_req, res) => {
     const row = balanceResult.rows[0];
     const pendingRow = pendingResult.rows[0];
 
+    // Default unit to 'pts' when user has no transactions yet.
+    const unit = row.unit ?? pendingRow.unit ?? 'pts';
+
     res.status(200).json({
       success: true,
       summary: {
         balance: Number(row.balance),
-        unit: row.unit ?? 'pts',
+        unit,
         totalEarned: Number(row.total_earned),
         totalWithdrawn: Number(row.total_withdrawn),
         pendingRewards: Number(pendingRow.pending_rewards),
+        // Fee structure shown to user
+        fees: {
+          withdrawalFeePercent: 5,       // 5% platform fee on withdrawal
+          minWithdrawalPts: 1000,        // minimum points to withdraw
+          note: 'A 5% platform fee applies to all withdrawals. Payments via M-Pesa or crypto.'
+        }
       }
     });
   } catch (error) {

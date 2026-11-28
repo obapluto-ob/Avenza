@@ -44,7 +44,7 @@ function txMeta(type: string) {
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-KE', {
+  return new Date(iso).toLocaleDateString(undefined, {
     day: 'numeric', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit'
   });

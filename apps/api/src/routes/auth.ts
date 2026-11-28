@@ -836,13 +836,22 @@ router.post('/login/verify', async (req, res) => {
 
     setSessionCookie(res, sessionToken);
 
+    // Fetch hasSurveyProfile so the frontend can redirect correctly.
+    const profileCheck = await pool.query(
+      `SELECT 1 FROM public.user_survey_profiles
+       WHERE user_id = $1 AND consented_at IS NOT NULL
+       LIMIT 1`,
+      [record.user_id]
+    );
+
     return res.status(200).json({
       success: true,
       message: 'Signed in successfully.',
       user: {
         id: record.user_id,
         username: record.username,
-        displayName: record.display_name
+        displayName: record.display_name,
+        hasSurveyProfile: (profileCheck.rowCount ?? 0) > 0
       }
     });
 
@@ -1193,6 +1202,38 @@ router.post('/recover/verify', async (req, res) => {
   } finally {
     client.release();
   }
+});
+
+
+/**
+ * LOGOUT: Revoke the current session.
+ */
+router.post('/logout', async (req, res) => {
+  const token = req.cookies?.[SESSION_COOKIE];
+
+  if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token)) {
+    const tokenHash = hash(token);
+    try {
+      await pool.query(
+        `UPDATE public.user_sessions
+         SET revoked_at = NOW()
+         WHERE session_token_hash = $1
+           AND revoked_at IS NULL`,
+        [tokenHash]
+      );
+    } catch {
+      // Best-effort — clear the cookie regardless.
+    }
+  }
+
+  res.clearCookie(SESSION_COOKIE, {
+    httpOnly: true,
+    secure: IS_PRODUCTION,
+    sameSite: 'lax',
+    path: '/'
+  });
+
+  return res.status(200).json({ success: true, message: 'Signed out.' });
 });
 
 
