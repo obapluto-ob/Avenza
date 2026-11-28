@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import CookieConsent from './components/cookie-consent/CookieConsent';
+import { CookieSettingsProvider } from './components/cookie-consent/CookieSettingsContext';
 
 import {
   BrowserRouter,
@@ -772,6 +773,17 @@ function SuccessStep({
   onContinue: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
+  // Verification: pick 2 random indices to ask the user to confirm
+  const [verifyIndices] = useState<[number, number]>(() => {
+    const a = Math.floor(Math.random() * 8);
+    let b = Math.floor(Math.random() * 7);
+    if (b >= a) b++;
+    return [a, b];
+  });
+  const [verifyInputs, setVerifyInputs] = useState(['', '']);
+  const [verifyError, setVerifyError] = useState('');
+  const [verified, setVerified] = useState(false);
 
   function copyAll() {
     navigator.clipboard.writeText(recoveryCodes.join('\n')).then(() => {
@@ -779,6 +791,42 @@ function SuccessStep({
       setTimeout(() => setCopied(false), 2500);
     }).catch(() => {});
   }
+
+  function downloadCodes() {
+    const text = [
+      'Avenza Recovery Codes',
+      '======================',
+      'Keep these codes safe. Each can only be used once.',
+      '',
+      ...recoveryCodes.map((c, i) => `${i + 1}. ${c}`),
+      '',
+      `Generated: ${new Date().toISOString()}`,
+      'Account: @' + account.username,
+    ].join('\n');
+    const blob = new Blob([text], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'avenza-recovery-codes.txt';
+    a.click();
+    URL.revokeObjectURL(url);
+    setDownloaded(true);
+  }
+
+  function handleVerify() {
+    setVerifyError('');
+    const normalize = (s: string) => s.replace(/[-\s]/g, '').toUpperCase();
+    const ok0 = normalize(verifyInputs[0]) === normalize(recoveryCodes[verifyIndices[0]]);
+    const ok1 = normalize(verifyInputs[1]) === normalize(recoveryCodes[verifyIndices[1]]);
+    if (ok0 && ok1) {
+      setVerified(true);
+    } else {
+      setVerifyError('One or both codes are incorrect. Check your saved codes and try again.');
+    }
+  }
+
+  const hasSaved = copied || downloaded;
+
   return (
     <motion.div
       className="av-step av-enter av-success"
@@ -792,65 +840,98 @@ function SuccessStep({
         className="av-success-icon"
         initial={{ scale: 0, rotate: -45 }}
         animate={{ scale: 1, rotate: 0 }}
-        transition={{
-          type: 'spring',
-          stiffness: 180,
-          damping: 12
-        }}
+        transition={{ type: 'spring', stiffness: 180, damping: 12 }}
       >
         <CheckCircle2 size={55} />
       </motion.div>
 
-      <motion.span
-        className="av-step-label"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.3 }}
-      >
+      <motion.span className="av-step-label"
+        initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }}>
         ACCOUNT SUCCESSFULLY CREATED
       </motion.span>
 
       <motion.h2
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-      >
-        You're officially
-        <span> part of Avenza!</span>
+        initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
+        You're officially<span> part of Avenza!</span>
       </motion.h2>
 
-      <motion.p
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.4 }}
-      >
-        Welcome aboard, {account.displayName}.
-        Your journey starts now.
+      <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.4 }}>
+        Welcome aboard, {account.displayName}. Your journey starts now.
       </motion.p>
 
       {recoveryCodes.length > 0 && (
         <motion.div
           className="av-recovery-codes"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5 }}
+          initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }}
         >
           <div className="av-recovery-codes-header">
             <ShieldCheck size={16} />
-            <strong>Save your recovery codes</strong>
+            <strong>Save your recovery codes — shown once only</strong>
           </div>
           <p className="av-recovery-codes-desc">
-            If you lose access to your passkey, use one of these codes to recover your account.
-            Each code can only be used once. Store them somewhere safe — they won't be shown again.
+            If you lose your passkey, these codes let you recover your account.
+            Each code can only be used once. <strong>They will not be shown again.</strong>
           </p>
           <div className="av-recovery-codes-grid">
             {recoveryCodes.map(code => (
               <code key={code} className="av-recovery-code">{code}</code>
             ))}
           </div>
-          <button className="av-recovery-copy" onClick={copyAll}>
-            {copied ? <><CheckCircle2 size={14} /> Copied!</> : 'Copy all codes'}
-          </button>
+          <div className="av-recovery-actions">
+            <button className="av-recovery-copy" onClick={downloadCodes}>
+              {downloaded ? <><CheckCircle2 size={14} /> Downloaded</> : '⬇ Download as .txt'}
+            </button>
+            <button className="av-recovery-copy" onClick={copyAll}>
+              {copied ? <><CheckCircle2 size={14} /> Copied!</> : 'Copy all codes'}
+            </button>
+          </div>
+
+          {/* Verification gate */}
+          {!verified ? (
+            <div className="av-recovery-verify">
+              <p className="av-recovery-verify-title">
+                <ShieldCheck size={13} />
+                Confirm you've saved them — enter codes #{verifyIndices[0] + 1} and #{verifyIndices[1] + 1}:
+              </p>
+              <div className="av-recovery-verify-inputs">
+                <input
+                  type="text"
+                  placeholder={`Code #${verifyIndices[0] + 1}`}
+                  value={verifyInputs[0]}
+                  maxLength={20}
+                  style={{ fontFamily: 'monospace', letterSpacing: '1px' }}
+                  onChange={e => setVerifyInputs([e.target.value.toUpperCase(), verifyInputs[1]])}
+                />
+                <input
+                  type="text"
+                  placeholder={`Code #${verifyIndices[1] + 1}`}
+                  value={verifyInputs[1]}
+                  maxLength={20}
+                  style={{ fontFamily: 'monospace', letterSpacing: '1px' }}
+                  onChange={e => setVerifyInputs([verifyInputs[0], e.target.value.toUpperCase()])}
+                />
+              </div>
+              {verifyError && (
+                <p className="av-recovery-verify-error">{verifyError}</p>
+              )}
+              <button
+                className="av-recovery-copy av-recovery-verify-btn"
+                onClick={handleVerify}
+                disabled={!verifyInputs[0].trim() || !verifyInputs[1].trim()}
+              >
+                Verify I've saved them
+              </button>
+              {!hasSaved && (
+                <p className="av-recovery-verify-hint">
+                  Download or copy your codes first, then verify.
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="av-recovery-verified">
+              <CheckCircle2 size={14} /> Codes verified — you're good to go!
+            </div>
+          )}
         </motion.div>
       )}
 
@@ -862,26 +943,17 @@ function SuccessStep({
         whileHover={{ y: -5, scale: 1.015 }}
       >
         <span>YOUR AVENZA IDENTITY</span>
-
         <motion.div
           className="av-account-avatar"
-          initial={{ scale: 0 }}
-          animate={{ scale: 1 }}
-          transition={{
-            delay: 0.6,
-            type: 'spring',
-            stiffness: 200
-          }}
+          initial={{ scale: 0 }} animate={{ scale: 1 }}
+          transition={{ delay: 0.6, type: 'spring', stiffness: 200 }}
         >
           {account.displayName.charAt(0).toUpperCase()}
         </motion.div>
-
         <strong>{account.displayName}</strong>
         <small>@{account.username}</small>
-
         <div className="av-account-verified">
-          <CheckCircle2 size={16} />
-          Passkey registered
+          <CheckCircle2 size={16} /> Passkey registered
         </div>
       </motion.div>
 
@@ -890,13 +962,22 @@ function SuccessStep({
         whileHover={{ scale: 1.025, y: -2 }}
         whileTap={{ scale: 0.97 }}
         onClick={onContinue}
+        disabled={recoveryCodes.length > 0 && !verified}
+        title={recoveryCodes.length > 0 && !verified ? 'Verify your recovery codes first' : undefined}
       >
         Continue to Avenza <ArrowRight size={19} />
       </motion.button>
 
-      <p className="av-success-note">
-        Your account was successfully created and secured.
-      </p>
+      {recoveryCodes.length > 0 && !verified && (
+        <p className="av-success-note" style={{ color: '#f59e0b' }}>
+          ⚠ Verify your recovery codes above to continue.
+        </p>
+      )}
+      {verified && (
+        <p className="av-success-note">
+          Your account was successfully created and secured.
+        </p>
+      )}
     </motion.div>
   );
 }
@@ -1391,8 +1472,10 @@ function AppRoutes() {
 export default function App() {
   return (
     <BrowserRouter>
-      <AppRoutes />
-      <CookieConsent />
+      <CookieSettingsProvider>
+        <AppRoutes />
+        <CookieConsent />
+      </CookieSettingsProvider>
     </BrowserRouter>
   );
 }

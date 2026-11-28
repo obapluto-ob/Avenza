@@ -7,7 +7,6 @@ import {
 } from './cookieConsent';
 
 import type {
-  CookieConsentRecord,
   CookiePreferences
 } from './cookieConsent.types';
 
@@ -18,25 +17,30 @@ export default function CookieConsent() {
   const [visible, setVisible] = useState(false);
   const [customizing, setCustomizing] = useState(false);
 
-  const [record, setRecord] =
-    useState<CookieConsentRecord | null>(null);
-
   const [draft, setDraft] =
     useState<CookiePreferences>(DEFAULT_COOKIE_PREFERENCES);
 
   useEffect(() => {
     const existing = readCookieConsent();
 
-    setRecord(existing);
     setDraft(existing?.preferences ?? DEFAULT_COOKIE_PREFERENCES);
     setVisible(!existing);
     setReady(true);
+
+    // Allow other components (e.g. Profile page) to open settings
+    // without a floating button that blocks mobile UI.
+    function handleOpen() {
+      setDraft(readCookieConsent()?.preferences ?? DEFAULT_COOKIE_PREFERENCES);
+      setCustomizing(true);
+      setVisible(true);
+    }
+    window.addEventListener('avenza:open-cookie-settings', handleOpen);
+    return () => window.removeEventListener('avenza:open-cookie-settings', handleOpen);
   }, []);
 
   function save(preferences: CookiePreferences) {
     const saved = saveCookieConsent(preferences);
 
-    setRecord(saved);
     setDraft(saved.preferences);
     setVisible(false);
     setCustomizing(false);
@@ -55,12 +59,6 @@ export default function CookieConsent() {
     save(DEFAULT_COOKIE_PREFERENCES);
   }
 
-  function openSettings() {
-    setDraft(record?.preferences ?? DEFAULT_COOKIE_PREFERENCES);
-    setCustomizing(true);
-    setVisible(true);
-  }
-
   function updatePreference(
     category: 'functional' | 'analytics' | 'marketing',
     enabled: boolean
@@ -74,16 +72,9 @@ export default function CookieConsent() {
   if (!ready) return null;
 
   if (!visible) {
-    return (
-      <button
-        type="button"
-        className="av-cookie-settings-trigger"
-        onClick={openSettings}
-        aria-label="Open cookie preferences"
-      >
-        Cookie settings
-      </button>
-    );
+    // After consent is given, render nothing — user can access cookie settings
+    // from the Profile page. No floating button that blocks mobile UI.
+    return null;
   }
 
   return (

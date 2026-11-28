@@ -10,6 +10,7 @@ import {
   AlertTriangle, RefreshCw, PlusCircle, Fingerprint
 } from 'lucide-react';
 
+import { useCookieSettings } from '../components/cookie-consent/CookieSettingsContext';
 import AppShell from '../components/AppShell';
 import '../styles/design-system.css';
 import './Profile.css';
@@ -25,6 +26,7 @@ interface UserProfile {
 
 export default function ProfilePage() {
   const navigate = useNavigate();
+  const { openSettings: openCookieSettings } = useCookieSettings();
 
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -363,8 +365,17 @@ export default function ProfilePage() {
 
         {/* Legal section */}
         <section className="prf-section">
-          <h2 className="prf-section-title">Legal</h2>
+          <h2 className="prf-section-title">Legal &amp; Privacy</h2>
           <div className="prf-list av-card">
+            <button className="prf-item prf-item-action" onClick={openCookieSettings}>
+              <div className="prf-item-icon prf-icon-muted"><ShieldCheck size={16} /></div>
+              <div className="prf-item-body">
+                <span className="prf-item-label">Cookie preferences</span>
+                <span className="prf-item-sub">Manage what data we can collect</span>
+              </div>
+              <ChevronRight size={16} className="prf-item-arrow" />
+            </button>
+            <div className="prf-divider" />
             <a href="https://avenza.app/terms" className="prf-item" target="_blank" rel="noopener noreferrer">
               <div className="prf-item-icon prf-icon-muted"><FileText size={16} /></div>
               <div className="prf-item-body"><span className="prf-item-label">Terms of service</span></div>

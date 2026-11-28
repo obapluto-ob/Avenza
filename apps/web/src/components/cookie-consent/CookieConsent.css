@@ -209,32 +209,10 @@
   line-height: 1.5;
 }
 
-.av-cookie-settings-trigger {
-  position: fixed;
-  z-index: 99998;
-  bottom: 15px;
-  left: 15px;
-  padding: 8px 12px;
-  border: 1px solid #dce9df;
-  border-radius: 30px;
-  background: #ffffff;
-  color: #087b58;
-  box-shadow: 0 4px 16px rgba(19, 64, 45, 0.10);
-  font: inherit;
-  font-size: 10px;
-  font-weight: 750;
-  cursor: pointer;
-  transition: 0.2s ease;
-}
-
-.av-cookie-settings-trigger:hover {
-  border-color: #087b58;
-  background: #f1faf4;
-}
+/* Cookie settings trigger removed — accessed via Profile > Legal & Privacy */
 
 .av-cookie-button:focus-visible,
 .av-cookie-customize:focus-visible,
-.av-cookie-settings-trigger:focus-visible,
 .av-cookie-category input:focus-visible {
   outline: 2px solid #10a875;
   outline-offset: 3px;
@@ -242,14 +220,22 @@
 
 @media (max-width: 600px) {
   .av-cookie-layer {
-    padding: 10px;
+    padding: 0;
+    align-items: flex-end;
   }
 
   .av-cookie-panel {
     width: 100%;
-    max-height: 82vh;
-    padding: 16px;
-    border-radius: 14px;
+    max-height: 88vh;
+    padding: 20px 16px calc(16px + env(safe-area-inset-bottom));
+    border-radius: 20px 20px 0 0;
+    border-bottom: none;
+    animation: av-cookie-slide-up 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  @keyframes av-cookie-slide-up {
+    from { transform: translateY(100%); opacity: 0; }
+    to   { transform: translateY(0);   opacity: 1; }
   }
 
   .av-cookie-header h2 {
@@ -258,11 +244,6 @@
 
   .av-cookie-description {
     font-size: 11px;
-  }
-
-  .av-cookie-settings-trigger {
-    bottom: 10px;
-    left: 10px;
   }
 }
 

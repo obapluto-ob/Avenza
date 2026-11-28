@@ -21,11 +21,15 @@ const MYPINIO_COUNTRY_LOCALES: Record<string, string> = {
 // Does NOT block — all users see surveys. Eligibility is shown on the card.
 function detectCountry(req: Parameters<Router>[0]): { userCountry: string; apiCountry: string; apiLocale: string } {
   const raw = (req.get('x-avenza-country') ?? '').toUpperCase();
+  // In production, use the verified geo header. In dev, default to KE.
+  // If the header is missing/invalid in production, fall back to KE (not US)
+  // so Kenyan users aren't incorrectly marked ineligible.
   const userCountry = /^[A-Z]{2}$/.test(raw) && raw !== 'ZZ'
     ? raw
-    : (process.env.NODE_ENV !== 'production' ? 'KE' : 'US');
+    : 'KE';
 
-  // Fall back to US if user's country isn't a supported MyPinio market.
+  // Use the user's own country for the API call if it's a supported market,
+  // otherwise fall back to US so we always get some surveys to display.
   const apiCountry = MYPINIO_COUNTRY_LOCALES[userCountry] ? userCountry : 'US';
   const apiLocale = MYPINIO_COUNTRY_LOCALES[apiCountry]!;
 
