@@ -13,6 +13,9 @@ import surveyProfileRouter from './routes/survey-profile.js';
 import mypinioCallbacksRouter from './routes/mypinio-callbacks.js';
 import adminRouter from './routes/admin.js';
 import mypinioPostbackRouter from './routes/mypinio-postback.js';
+import offerwallPostbackRouter from './routes/offerwall-postback.js';
+import offerwallOffersRouter from './routes/offerwall-offers.js';
+import offerwallAdminRouter from './routes/offerwall-admin.js';
 
 const app = express();
 
@@ -37,6 +40,12 @@ app.use(
     type: 'application/json',
     limit: '1mb'
   })
+);
+
+// Offerwall sends postbacks as POST form-urlencoded or GET query params.
+app.use(
+  '/api/integrations/offerwall/postback',
+  express.urlencoded({ extended: false, limit: '64kb' })
 );
 
 app.use(express.json({ limit: '1mb' }));
@@ -97,6 +106,14 @@ app.use(
 
 app.use('/api/survey-profile', surveyProfileRouter);
 app.use('/api/integrations/mypinio', mypinioPostbackRouter);
+
+// =========================================================
+// OFFERWALL ROUTES
+// =========================================================
+
+app.use('/api/integrations/offerwall', offerwallPostbackRouter);
+app.use('/api/offerwall', offerwallOffersRouter);
+app.use('/api/admin/offerwall', offerwallAdminRouter);
 
 // =========================================================
 // ADMINISTRATOR ROUTES
