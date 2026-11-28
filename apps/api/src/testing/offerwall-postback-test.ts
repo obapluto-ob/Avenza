@@ -206,6 +206,43 @@ async function run() {
   }
 
   // -------------------------------------------------------
+  // 8. EMPTY goalId (dashboard sends goalId="") → 200
+  // -------------------------------------------------------
+  console.log('\n8. Empty goalId → expect 200 (not 400)');
+  {
+    const txnEmptyGoal = `ow-emptygoal-${runId}`;
+    const sig = sign(userId, txnEmptyGoal, '100');
+    const r = await get({
+      userId, transactionId: txnEmptyGoal,
+      offerId: 'offer1', offerName: 'Test Offer', goalId: '',
+      currencyAmount: '100', currencyName: 'POINTS',
+      payoutUsd: '1.00', status: 'credited',
+      test: '1', timestamp, signature: sig
+    });
+    assert('Returns 200 with empty goalId', r.status === 200);
+    assert('success is true', r.body.success === true);
+  }
+
+  // -------------------------------------------------------
+  // 9. NEGATIVE currencyAmount + payoutUsd (reversal format) → not 400
+  // -------------------------------------------------------
+  console.log('\n9. Negative amounts (reversal format) → expect not 400');
+  {
+    const txnNeg = `ow-neg-${runId}`;
+    const negAmount = '-100';
+    const sig = sign(userId, txnNeg, negAmount);
+    const r = await get({
+      userId, transactionId: txnNeg,
+      offerId: 'offer1', offerName: 'Test Offer', goalId: '',
+      currencyAmount: negAmount, currencyName: 'POINTS',
+      payoutUsd: '-1.00', status: 'reversed',
+      test: '1', timestamp, signature: sig
+    });
+    // Signature valid, params valid — must not be rejected at validation stage
+    assert('Not 400 (schema accepts negative amounts)', r.status !== 400);
+  }
+
+  // -------------------------------------------------------
   // SUMMARY
   // -------------------------------------------------------
   console.log('\n=== RESULTS ===');
