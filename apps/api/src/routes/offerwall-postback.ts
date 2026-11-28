@@ -4,7 +4,6 @@ import type { PoolClient } from 'pg';
 
 import { pool } from '../db.js';
 import { verifyOfferwallSignature } from '../integrations/offerwall/signature.js';
-import { verifyOfferwallConversion } from '../integrations/offerwall/client.js';
 
 const router = Router();
 
@@ -22,55 +21,38 @@ class PermanentPostbackError extends Error {
 // =========================================================
 // INPUT VALIDATION
 // =========================================================
-
-// Offerwall.GG supports macro aliases in the postback URL.
-// When a publisher configures {subid}, {reward}, {txid}, {hash} etc.
-// the provider sends those exact names instead of the canonical ones.
-// Normalize all known aliases to canonical names before validation.
-function normalizeAliases(
-  raw: Record<string, unknown>
-): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...raw };
-
-  // userId aliases
-  if (!out.userId) out.userId = out.subId ?? out.subid ?? out.user_id;
-
-  // transactionId aliases
-  if (!out.transactionId) {
-    out.transactionId = out.transId ?? out.trans_id ?? out.txid ?? out.txId;
-  }
-
-  // currencyAmount aliases
-  if (!out.currencyAmount) {
-    out.currencyAmount = out.reward ?? out.amount ?? out.points;
-  }
-
-  // signature aliases
-  if (!out.signature) out.signature = out.sig ?? out.hash;
-
-  // offerId aliases
-  if (!out.offerId) out.offerId = out.offer_id;
-
-  return out;
-}
+//
+// Actual Offerwall postback parameters (from live dashboard test):
+//   subId        — our user identifier
+//   transId      — provider transaction id
+//   offer_name   — offer name
+//   offer_type   — offer type
+//   reward       — currency amount (decimal string, e.g. "10.00")
+//   reward_name  — currency name (e.g. "Points")
+//   reward_value — integer points value
+//   payout       — USD payout (e.g. "0.100000")
+//   userIp       — user IP
+//   country      — ISO country code
+//   status       — "1" = credited, "0" = reversed
+//   debug        — "1" on test callbacks
+//   signature    — MD5(subId + transId + reward + secretKey)
+//   signature2   — HMAC-SHA256(subId + transId + reward, secretKey)
 
 const postbackSchema = z.object({
-  userId: z.string().min(1).max(200),
-  transactionId: z.string().min(1).max(200),
-  // offerId and offerName may be absent in alias-only postback URLs
-  offerId: z.string().max(200).optional().default(''),
-  offerName: z.string().max(500).optional().default(''),
-  goalId: z.string().max(200).optional().default(''),
-  currencyAmount: z.string().regex(/^-?\d+(\.\d+)?$/).max(40),
-  currencyName: z.string().max(50).optional().default(''),
-  // payoutUsd may be absent in minimal alias postback URLs
-  payoutUsd: z.string().regex(/^-?\d+(\.\d+)?$/).max(40).optional().default('0'),
-  status: z.enum(['credited', 'reversed']).optional().default('credited'),
-  test: z.string().optional().default('0'),
-  // timestamp may be absent in minimal alias postback URLs
-  timestamp: z.string().regex(/^\d+$/).max(20).optional().default('0'),
-  // Accept both 64-char HMAC-SHA256 and 32-char MD5 (legacy alias {hash})
-  signature: z.string().regex(/^[a-f0-9]{32,64}$/i)
+  subId:       z.string().min(1).max(200),
+  transId:     z.string().min(1).max(200),
+  reward:      z.string().regex(/^-?\d+(\.\d+)?$/).max(40),
+  signature:   z.string().regex(/^[a-f0-9]{32}$/i),
+  signature2:  z.string().regex(/^[a-f0-9]{64}$/i).optional(),
+  offer_name:  z.string().max(500).optional().default(''),
+  offer_type:  z.string().max(100).optional().default(''),
+  reward_name: z.string().max(50).optional().default(''),
+  reward_value:z.string().optional().default('0'),
+  payout:      z.string().regex(/^-?\d+(\.\d+)?$/).max(40).optional().default('0'),
+  userIp:      z.string().max(45).optional().default(''),
+  country:     z.string().max(10).optional().default(''),
+  status:      z.string().optional().default('1'),
+  debug:       z.string().optional().default('0'),
 });
 
 type PostbackData = z.infer<typeof postbackSchema>;
@@ -80,13 +62,7 @@ type PostbackData = z.infer<typeof postbackSchema>;
 // =========================================================
 
 function extractParams(req: Request): Record<string, unknown> {
-  // Support both GET query params and POST form-urlencoded.
-  const raw = req.method === 'GET' ? req.query : req.body;
-  return normalizeAliases(raw as Record<string, unknown>);
-}
-
-function sendError(res: Response, status: number, message: string): void {
-  res.status(status).json({ success: false, message });
+  return req.method === 'GET' ? req.query : req.body;
 }
 
 // =========================================================
@@ -111,12 +87,11 @@ async function processStoredEvent(
 
   const event = eventResult.rows[0];
 
-  // Already handled — never process twice.
   if (event.processing_status !== 'pending') {
     return;
   }
 
-  // Test events are recorded but never credited.
+  // Test/debug events are recorded but never credited.
   if (event.is_test) {
     await client.query(
       `UPDATE public.offerwall_postback_events
@@ -131,56 +106,15 @@ async function processStoredEvent(
   // Resolve the Avenza user from the stable provider ID.
   if (!event.user_id) {
     throw new PermanentPostbackError(
-      'Offerwall userId does not map to an Avenza user.'
+      'Offerwall subId does not map to an Avenza user.'
     );
   }
-
-  // -------------------------------------------------------
-  // VERIFY CONVERSION VIA AUTHENTICATED API
-  // -------------------------------------------------------
-
-  const verification = await verifyOfferwallConversion(
-    event.provider_transaction_id
-  );
-
-  if (verification.error || !verification.data) {
-    // Transient — keep pending so a retry can re-verify.
-    throw new Error(
-      `Offerwall conversion verification failed: ${verification.error ?? 'no data'}`
-    );
-  }
-
-  const verified = verification.data;
-
-  // The verified status must match what the callback reported.
-  if (verified.status !== event.status) {
-    throw new PermanentPostbackError(
-      'Verified conversion status does not match the postback status.'
-    );
-  }
-
-  // Record verification result on the event.
-  await client.query(
-    `UPDATE public.offerwall_postback_events
-     SET verified_at = NOW(),
-         verified_currency_amount = $2,
-         verified_payout_usd = $3,
-         verified_status = $4
-     WHERE id = $1`,
-    [
-      eventId,
-      verified.currencyAmount,
-      verified.payoutUsd,
-      verified.status
-    ]
-  );
 
   // -------------------------------------------------------
   // CREDITED EVENT
   // -------------------------------------------------------
 
   if (event.status === 'credited') {
-    // Create the reward claim (idempotent via UNIQUE on provider_transaction_id).
     const claimResult = await client.query(
       `INSERT INTO public.offerwall_reward_claims (
          user_id,
@@ -195,7 +129,7 @@ async function processStoredEvent(
          provider_status,
          metadata
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'approved', $10::jsonb)
+       VALUES ($1, $2, $3, $4, $5, '', $6, $7, $8, 'approved', $9::jsonb)
        ON CONFLICT (provider_transaction_id) DO NOTHING
        RETURNING id`,
       [
@@ -204,10 +138,9 @@ async function processStoredEvent(
         event.provider_transaction_id,
         event.offer_id,
         event.offer_name,
-        event.goal_id,
-        verified.currencyAmount,
+        event.currency_amount,
         event.currency_name,
-        verified.payoutUsd,
+        event.payout_usd,
         JSON.stringify({ source: 'offerwall_postback' })
       ]
     );
@@ -217,20 +150,16 @@ async function processStoredEvent(
     if (claimResult.rows.length > 0) {
       claimId = claimResult.rows[0].id;
     } else {
-      // Claim already exists — retrieve it.
       const existing = await client.query(
-        `SELECT id
-         FROM public.offerwall_reward_claims
+        `SELECT id FROM public.offerwall_reward_claims
          WHERE provider_transaction_id = $1`,
         [event.provider_transaction_id]
       );
-
       if (existing.rows.length !== 1) {
         throw new PermanentPostbackError(
           'Existing Offerwall reward claim could not be retrieved.'
         );
       }
-
       claimId = existing.rows[0].id;
     }
 
@@ -242,7 +171,6 @@ async function processStoredEvent(
        WHERE id = $1`,
       [eventId, claimId]
     );
-
     return;
   }
 
@@ -273,34 +201,22 @@ async function processStoredEvent(
       );
     }
 
-    // Mark provider as reversed.
     await client.query(
       `UPDATE public.offerwall_reward_claims
-       SET provider_status = 'reversed',
-           updated_at = NOW()
+       SET provider_status = 'reversed', updated_at = NOW()
        WHERE id = $1`,
       [claim.id]
     );
 
-    // If already credited, insert a compensating reversal entry.
     if (claim.wallet_status === 'credited') {
       await client.query(
         `INSERT INTO public.wallet_transactions (
-           user_id,
-           offerwall_reward_claim_id,
-           transaction_type,
-           amount,
-           unit,
-           idempotency_key,
-           description,
-           metadata
+           user_id, offerwall_reward_claim_id, transaction_type,
+           amount, unit, idempotency_key, description, metadata
          )
          VALUES ($1, $2, 'offerwall_reversal', $3, $4, $5, $6, $7::jsonb)`,
         [
-          claim.user_id,
-          claim.id,
-          claim.currency_amount,
-          claim.currency_name,
+          claim.user_id, claim.id, claim.currency_amount, claim.currency_name,
           `offerwall:reversal:${event.provider_transaction_id}`,
           'Offerwall reward reversal',
           JSON.stringify({ providerTransactionId: event.provider_transaction_id })
@@ -309,9 +225,7 @@ async function processStoredEvent(
 
       await client.query(
         `UPDATE public.offerwall_reward_claims
-         SET wallet_status = 'reversed',
-             reversed_at = NOW(),
-             updated_at = NOW()
+         SET wallet_status = 'reversed', reversed_at = NOW(), updated_at = NOW()
          WHERE id = $1`,
         [claim.id]
       );
@@ -329,14 +243,11 @@ async function processStoredEvent(
 }
 
 // =========================================================
-// POSTBACK HANDLER (shared by GET and POST)
+// POSTBACK HANDLER
 // =========================================================
 
-async function handlePostback(
-  req: Request,
-  res: Response
-): Promise<void> {
-  const raw = extractParams(req);
+async function handlePostback(req: Request, res: Response): Promise<void> {
+  const raw = req.method === 'GET' ? req.query : req.body;
   const parsed = postbackSchema.safeParse(raw);
 
   if (!parsed.success) {
@@ -344,57 +255,50 @@ async function handlePostback(
       'Offerwall postback validation failed:',
       parsed.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join(', ')
     );
-    sendError(res, 400, 'Invalid postback parameters.');
+    res.status(400).send('INVALID');
     return;
   }
 
   const data: PostbackData = parsed.data;
 
-  // -------------------------------------------------------
-  // VERIFY APP ID
-  // -------------------------------------------------------
-
-  if (!process.env.OFFERWALL_APP_ID) {
-    sendError(res, 503, 'Offerwall integration is not configured.');
+  if (!process.env.OFFERWALL_SECRET_KEY) {
+    res.status(503).send('RETRY');
     return;
   }
 
-  // -------------------------------------------------------
-  // VERIFY SIGNATURE
-  // -------------------------------------------------------
-
-  if (!verifyOfferwallSignature(data)) {
-    sendError(res, 401, 'Postback signature verification failed.');
+  // Verify signature — HMAC-SHA256 (signature2) preferred, MD5 (signature) fallback.
+  if (!verifyOfferwallSignature({
+    subId:      data.subId,
+    transId:    data.transId,
+    reward:     data.reward,
+    signature:  data.signature,
+    signature2: data.signature2,
+  })) {
+    res.status(403).send('FORBIDDEN');
     return;
   }
 
-  const isTest = data.test === '1';
+  // status=1 → credited, status=0 → reversed
+  const isTest    = data.debug === '1';
+  const status    = data.status === '0' ? 'reversed' : 'credited';
 
-  // -------------------------------------------------------
-  // RESOLVE AVENZA USER FROM STABLE PROVIDER ID
-  // -------------------------------------------------------
-
+  // Resolve Avenza user from stable provider ID.
   const userResult = await pool.query(
-    `SELECT id
-     FROM public.users
-     WHERE offerwall_provider_id = $1
-     LIMIT 1`,
-    [data.userId]
+    `SELECT id FROM public.users WHERE offerwall_provider_id = $1 LIMIT 1`,
+    [data.subId]
   );
-
   const resolvedUserId: string | null =
     userResult.rows.length > 0 ? userResult.rows[0].id : null;
 
   // -------------------------------------------------------
-  // STORE SIGNATURE-VERIFIED EVENT (durable before processing)
+  // STORE EVENT DURABLY BEFORE PROCESSING
   // -------------------------------------------------------
 
   let client: PoolClient;
-
   try {
     client = await pool.connect();
   } catch {
-    sendError(res, 503, 'Postback storage is temporarily unavailable.');
+    res.status(503).send('RETRY');
     return;
   }
 
@@ -419,29 +323,28 @@ async function handlePostback(
          provider_timestamp,
          processing_status
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'pending')
+       VALUES ($1, $2, $3, $4, $5, '', $6, $7, $8, $9, $10, $11, 'pending')
        ON CONFLICT (provider_transaction_id) DO NOTHING
        RETURNING id`,
       [
-        data.transactionId,
+        data.transId,
         resolvedUserId,
-        data.userId,
-        data.offerId,
-        data.offerName,
-        data.goalId,
-        data.currencyAmount,
-        data.currencyName,
-        data.payoutUsd,
-        data.status,
+        data.subId,
+        data.offer_type,
+        data.offer_name,
+        data.reward,
+        data.reward_name,
+        data.payout,
+        status,
         isTest,
-        Number(data.timestamp)
+        Math.floor(Date.now() / 1000)
       ]
     );
 
     await client.query('COMMIT');
 
     if (insertResult.rows.length === 0) {
-      // Duplicate delivery — idempotent acknowledgement.
+      // Duplicate — already stored.
       res.status(200).send('OK');
       return;
     }
@@ -449,13 +352,11 @@ async function handlePostback(
     storedEventId = insertResult.rows[0].id;
   } catch (error) {
     try { await client.query('ROLLBACK'); } catch { /* ignore */ }
-
     console.error(
       'Offerwall postback storage failed:',
-      error instanceof Error ? error.message : 'Unknown error.'
+      error instanceof Error ? error.message : 'Unknown'
     );
-
-    sendError(res, 503, 'Postback could not be stored. Please retry.');
+    res.status(503).send('RETRY');
     return;
   } finally {
     client.release();
@@ -466,11 +367,10 @@ async function handlePostback(
   // -------------------------------------------------------
 
   let processingClient: PoolClient;
-
   try {
     processingClient = await pool.connect();
   } catch {
-    sendError(res, 503, 'Postback processing is temporarily unavailable.');
+    res.status(503).send('RETRY');
     return;
   }
 
@@ -479,37 +379,29 @@ async function handlePostback(
     await processStoredEvent(processingClient, storedEventId);
     await processingClient.query('COMMIT');
 
-    // Offerwall.GG accepts any 2xx, or a body of "OK" or "1".
     res.status(200).send('OK');
   } catch (error) {
     try { await processingClient.query('ROLLBACK'); } catch { /* ignore */ }
 
-    const message =
-      error instanceof Error ? error.message : 'Processing failed.';
-
+    const message = error instanceof Error ? error.message : 'Processing failed.';
     console.error('Offerwall postback processing failed:', message);
 
     if (error instanceof PermanentPostbackError) {
       try {
         await pool.query(
           `UPDATE public.offerwall_postback_events
-           SET processing_status = 'failed',
-               processing_error = $2
-           WHERE id = $1
-             AND processing_status = 'pending'`,
+           SET processing_status = 'failed', processing_error = $2
+           WHERE id = $1 AND processing_status = 'pending'`,
           [storedEventId, message.slice(0, 1000)]
         );
-
-        // Still 200 — event is durably recorded, permanent failure noted.
+        // Still 200 — event is durably recorded.
         res.status(200).send('OK');
       } catch {
         res.status(503).send('RETRY');
       }
-
       return;
     }
 
-    // Transient failure — tell provider to retry.
     res.status(503).send('RETRY');
   } finally {
     processingClient.release();
@@ -518,7 +410,6 @@ async function handlePostback(
 
 // =========================================================
 // ROUTES
-// Offerwall sends GET with query params or POST form-urlencoded.
 // =========================================================
 
 router.get('/postback', handlePostback);
