@@ -9,6 +9,27 @@ const schema = z.object({
   username: z.string().min(1).max(24),
 });
 
+// GET /api/bootstrap/admin?token=...
+// Lists all registered usernames so you can identify your account.
+// Returns 404 if BOOTSTRAP_TOKEN not set or token wrong.
+router.get('/', async (req, res) => {
+  const bootstrapToken = process.env.BOOTSTRAP_TOKEN;
+  if (!bootstrapToken || req.query.token !== bootstrapToken) {
+    res.status(404).json({ success: false, message: 'Endpoint not found' });
+    return;
+  }
+  try {
+    const result = await pool.query(
+      `SELECT username, display_name, created_at, account_status
+       FROM public.users
+       ORDER BY created_at ASC`
+    );
+    res.json({ success: true, users: result.rows });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Query failed.' });
+  }
+});
+
 // POST /api/bootstrap/admin
 //
 // Security model:
