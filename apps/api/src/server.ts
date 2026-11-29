@@ -18,6 +18,7 @@ import offerwallPostbackRouter from './routes/offerwall-postback.js';
 import offerwallOffersRouter from './routes/offerwall-offers.js';
 import offerwallAdminRouter from './routes/offerwall-admin.js';
 import walletRouter from './routes/wallet.js';
+import bootstrapRouter from './routes/bootstrap.js';
 
 const app = express();
 
@@ -170,6 +171,12 @@ app.use('/api/admin/offerwall', offerwallAdminRouter);
 // =========================================================
 
 app.use('/api/wallet', walletRouter);
+
+// =========================================================
+// BOOTSTRAP (one-time admin setup — disable after use)
+// =========================================================
+
+app.use('/api/bootstrap/admin', bootstrapRouter);
 
 // =========================================================
 // ADMINISTRATOR ROUTES
