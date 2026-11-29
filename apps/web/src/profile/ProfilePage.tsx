@@ -7,7 +7,8 @@ import {
   UserRound, ShieldCheck, LogOut, ChevronRight,
   FileText, Mail, X,
   CheckCircle2, LoaderCircle, Key, Coins,
-  AlertTriangle, RefreshCw, PlusCircle, Fingerprint, Download
+  AlertTriangle, RefreshCw, PlusCircle, Fingerprint, Download,
+  Smartphone, Link2, Copy
 } from 'lucide-react';
 
 import { useCookieSettings } from '../components/cookie-consent/CookieSettingsContext';
@@ -94,6 +95,16 @@ function PrivacyContent() {
   );
 }
 
+interface PasskeyInfo {
+  id: string;
+  deviceType: string;
+  backedUp: boolean;
+  transports: string[];
+  createdAt: string;
+  lastUsedAt: string | null;
+  label: string;
+}
+
 export default function ProfilePage() {
   const navigate = useNavigate();
   const { openSettings: openCookieSettings } = useCookieSettings();
@@ -123,6 +134,23 @@ export default function ProfilePage() {
   const [addPasskeySuccess, setAddPasskeySuccess] = useState('');
   const [addPasskeyError, setAddPasskeyError] = useState('');
 
+  // Passkey list
+  const [passkeys, setPasskeys] = useState<PasskeyInfo[]>([]);
+
+  // Device link (generate code on this device for another device to enter)
+  const [linkCode, setLinkCode] = useState<string | null>(null);
+  const [linkCodeCopied, setLinkCodeCopied] = useState(false);
+  const [linkCodeExpiry, setLinkCodeExpiry] = useState(0);
+  const [linkCodeLoading, setLinkCodeLoading] = useState(false);
+  const [linkCodeError, setLinkCodeError] = useState('');
+  const [showLinkFlow, setShowLinkFlow] = useState(false);
+
+  // Device link (enter code on this new device)
+  const [showEnterCode, setShowEnterCode] = useState(false);
+  const [enterCodeValue, setEnterCodeValue] = useState('');
+  const [enterCodeLoading, setEnterCodeLoading] = useState(false);
+  const [enterCodeError, setEnterCodeError] = useState('');
+
   useEffect(() => {
     fetch(`${API_URL}/auth/me`, { credentials: 'include' })
       .then(r => r.json())
@@ -136,6 +164,11 @@ export default function ProfilePage() {
     fetch(`${API_URL}/auth/recovery-codes/status`, { credentials: 'include' })
       .then(r => r.json())
       .then(d => { if (d.success) setCodesRemaining(d.remaining); })
+      .catch(() => {});
+
+    fetch(`${API_URL}/auth/passkeys`, { credentials: 'include' })
+      .then(r => r.json())
+      .then(d => { if (d.success) setPasskeys(d.passkeys); })
       .catch(() => {});
   }, [navigate]);
 
@@ -244,6 +277,9 @@ export default function ProfilePage() {
       const verData = await verRes.json();
       if (!verRes.ok || !verData.success) throw new Error(verData.message || 'Passkey registration failed.');
       setAddPasskeySuccess('Passkey added to this device successfully.');
+      // Refresh passkey list
+      fetch(`${API_URL}/auth/passkeys`, { credentials: 'include' })
+        .then(r => r.json()).then(d => { if (d.success) setPasskeys(d.passkeys); }).catch(() => {});
     } catch (err) {
       if (err instanceof Error && err.name === 'NotAllowedError') {
         setAddPasskeyError('Passkey creation was cancelled.');
@@ -252,6 +288,78 @@ export default function ProfilePage() {
       }
     } finally {
       setAddPasskeyLoading(false);
+    }
+  }
+
+  async function handleGenerateLinkCode() {
+    setLinkCodeLoading(true);
+    setLinkCodeError('');
+    try {
+      const res = await fetch(`${API_URL}/auth/device-link/generate`, {
+        method: 'POST', credentials: 'include'
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Unable to generate code.');
+      setLinkCode(data.code);
+      setLinkCodeExpiry(data.expiresInSeconds);
+      // Countdown
+      const interval = setInterval(() => {
+        setLinkCodeExpiry(prev => {
+          if (prev <= 1) { clearInterval(interval); setLinkCode(null); return 0; }
+          return prev - 1;
+        });
+      }, 1000);
+    } catch (err) {
+      setLinkCodeError(err instanceof Error ? err.message : 'Something went wrong.');
+    } finally {
+      setLinkCodeLoading(false);
+    }
+  }
+
+  async function handleEnterLinkCode() {
+    if (!/^\d{6}$/.test(enterCodeValue)) {
+      setEnterCodeError('Enter the 6-digit code shown on your other device.');
+      return;
+    }
+    setEnterCodeLoading(true);
+    setEnterCodeError('');
+    try {
+      const verRes = await fetch(`${API_URL}/auth/device-link/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: enterCodeValue })
+      });
+      const verData = await verRes.json();
+      if (!verRes.ok || !verData.success) throw new Error(verData.message || 'Invalid code.');
+
+      const credential = await startRegistration({ optionsJSON: verData.options });
+
+      const completeRes = await fetch(`${API_URL}/auth/device-link/complete`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pendingId: verData.pendingId,
+          challengeRowId: verData.challengeRowId,
+          response: credential
+        })
+      });
+      const completeData = await completeRes.json();
+      if (!completeRes.ok || !completeData.success) throw new Error(completeData.message || 'Failed to link device.');
+
+      setShowEnterCode(false);
+      setEnterCodeValue('');
+      setAddPasskeySuccess('This device has been linked to your account.');
+      fetch(`${API_URL}/auth/passkeys`, { credentials: 'include' })
+        .then(r => r.json()).then(d => { if (d.success) setPasskeys(d.passkeys); }).catch(() => {});
+    } catch (err) {
+      if (err instanceof Error && err.name === 'NotAllowedError') {
+        setEnterCodeError('Passkey creation was cancelled.');
+      } else {
+        setEnterCodeError(err instanceof Error ? err.message : 'Something went wrong.');
+      }
+    } finally {
+      setEnterCodeLoading(false);
     }
   }
 
@@ -325,28 +433,151 @@ export default function ProfilePage() {
           <h2 className="prf-section-title">Security</h2>
           <div className="prf-list av-card">
 
-            {/* Add passkey to this device */}
+            {/* Linked passkeys */}
+            {passkeys.length > 0 && (
+              <>
+                <div className="prf-item prf-item-static">
+                  <div className="prf-item-icon prf-icon-purple"><Smartphone size={16} /></div>
+                  <div className="prf-item-body">
+                    <span className="prf-item-label">Linked devices</span>
+                    <span className="prf-item-sub">{passkeys.length} device{passkeys.length !== 1 ? 's' : ''} with a passkey</span>
+                  </div>
+                </div>
+                <div className="prf-passkeys-list">
+                  {passkeys.map((pk, i) => (
+                    <div key={pk.id} className="prf-passkey-row">
+                      <div className="prf-passkey-icon">
+                        {pk.deviceType === 'singleDevice' ? '📱' : '☁️'}
+                      </div>
+                      <div className="prf-passkey-info">
+                        <span className="prf-passkey-label">
+                          {i === 0 ? 'Primary device' : `Device ${i + 1}`}
+                          {pk.backedUp && <span className="prf-passkey-synced">Synced</span>}
+                        </span>
+                        <span className="prf-passkey-meta">
+                          Added {new Date(pk.createdAt).toLocaleDateString()}
+                          {pk.lastUsedAt && ` · Last used ${new Date(pk.lastUsedAt).toLocaleDateString()}`}
+                        </span>
+                      </div>
+                      <CheckCircle2 size={14} style={{ color: 'var(--c-success)', flexShrink: 0 }} />
+                    </div>
+                  ))}
+                </div>
+                <div className="prf-divider" />
+              </>
+            )}
+
+            {/* Add passkey to THIS device (already logged in) */}
             <div className="prf-item prf-item-action" onClick={!addPasskeyLoading ? handleAddPasskey : undefined}>
               <div className="prf-item-icon prf-icon-purple">
                 {addPasskeyLoading ? <LoaderCircle size={16} className="av-spin" /> : <PlusCircle size={16} />}
               </div>
               <div className="prf-item-body">
                 <span className="prf-item-label">Add passkey to this device</span>
-                <span className="prf-item-sub">
-                  Sign in on a new phone, laptop or browser without needing a recovery code
-                </span>
+                <span className="prf-item-sub">Register this browser or device as a trusted sign-in method</span>
               </div>
               <Fingerprint size={16} className="prf-item-arrow" />
             </div>
 
             {addPasskeySuccess && (
-              <div className="prf-inline-success">
-                <CheckCircle2 size={13} /> {addPasskeySuccess}
-              </div>
+              <div className="prf-inline-success"><CheckCircle2 size={13} /> {addPasskeySuccess}</div>
             )}
             {addPasskeyError && (
-              <div className="prf-inline-error">
-                <AlertTriangle size={13} /> {addPasskeyError}
+              <div className="prf-inline-error"><AlertTriangle size={13} /> {addPasskeyError}</div>
+            )}
+
+            <div className="prf-divider" />
+
+            {/* Link another device — generate a code on this device */}
+            <div className="prf-item prf-item-action" onClick={() => { setShowLinkFlow(v => !v); setLinkCode(null); setLinkCodeError(''); }}>
+              <div className="prf-item-icon prf-icon-blue"><Link2 size={16} /></div>
+              <div className="prf-item-body">
+                <span className="prf-item-label">Link another device</span>
+                <span className="prf-item-sub">Generate a code to sign in on a new phone or laptop</span>
+              </div>
+              <ChevronRight size={16} className="prf-item-arrow" style={{ transform: showLinkFlow ? 'rotate(90deg)' : 'none', transition: '0.2s' }} />
+            </div>
+
+            {showLinkFlow && (
+              <div className="prf-link-flow">
+                <p className="prf-link-flow-desc">
+                  On your <strong>other device</strong>, go to <strong>Sign in → Link device</strong> and enter this code:
+                </p>
+                {!linkCode ? (
+                  <>
+                    {linkCodeError && <div className="prf-inline-error"><AlertTriangle size={13} /> {linkCodeError}</div>}
+                    <button
+                      className="av-btn av-btn-primary"
+                      onClick={handleGenerateLinkCode}
+                      disabled={linkCodeLoading}
+                    >
+                      {linkCodeLoading ? <><LoaderCircle size={14} className="av-spin" /> Generating...</> : 'Generate link code'}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div className="prf-link-code">
+                      <span className="prf-link-code-digits">{linkCode}</span>
+                      <button
+                        className="prf-link-code-copy"
+                        onClick={() => {
+                          navigator.clipboard.writeText(linkCode).then(() => {
+                            setLinkCodeCopied(true);
+                            setTimeout(() => setLinkCodeCopied(false), 2000);
+                          }).catch(() => {});
+                        }}
+                        aria-label="Copy code"
+                      >
+                        {linkCodeCopied ? <CheckCircle2 size={14} /> : <Copy size={14} />}
+                      </button>
+                    </div>
+                    <p className="prf-link-code-expiry">
+                      Expires in {Math.floor(linkCodeExpiry / 60)}:{String(linkCodeExpiry % 60).padStart(2, '0')}
+                    </p>
+                    <p className="prf-link-flow-desc" style={{ marginTop: 4 }}>
+                      Enter this code on your other device under <strong>Sign in → Link device</strong>. The code expires in 5 minutes.
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
+
+            <div className="prf-divider" />
+
+            {/* Enter a code on THIS new device */}
+            <div className="prf-item prf-item-action" onClick={() => { setShowEnterCode(v => !v); setEnterCodeValue(''); setEnterCodeError(''); }}>
+              <div className="prf-item-icon prf-icon-green"><Key size={16} /></div>
+              <div className="prf-item-body">
+                <span className="prf-item-label">Link this device with a code</span>
+                <span className="prf-item-sub">Enter a code generated on your already signed-in device</span>
+              </div>
+              <ChevronRight size={16} className="prf-item-arrow" style={{ transform: showEnterCode ? 'rotate(90deg)' : 'none', transition: '0.2s' }} />
+            </div>
+
+            {showEnterCode && (
+              <div className="prf-link-flow">
+                <p className="prf-link-flow-desc">Enter the 6-digit code shown on your other signed-in device:</p>
+                <div className="prf-enter-code-row">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={6}
+                    placeholder="000000"
+                    value={enterCodeValue}
+                    onChange={e => setEnterCodeValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="prf-enter-code-input"
+                    autoFocus
+                  />
+                  <button
+                    className="av-btn av-btn-primary"
+                    onClick={handleEnterLinkCode}
+                    disabled={enterCodeLoading || enterCodeValue.length !== 6}
+                  >
+                    {enterCodeLoading ? <><LoaderCircle size={14} className="av-spin" /> Linking...</> : 'Link device'}
+                  </button>
+                </div>
+                {enterCodeError && <div className="prf-inline-error" style={{ marginTop: 8 }}><AlertTriangle size={13} /> {enterCodeError}</div>}
               </div>
             )}
 
@@ -354,7 +585,7 @@ export default function ProfilePage() {
 
             {/* Passkey status */}
             <div className="prf-item prf-item-static">
-              <div className="prf-item-icon prf-icon-purple"><Key size={16} /></div>
+              <div className="prf-item-icon prf-icon-purple"><ShieldCheck size={16} /></div>
               <div className="prf-item-body">
                 <span className="prf-item-label">Passkey authentication</span>
                 <span className="prf-item-sub">

@@ -1375,10 +1375,354 @@ router.post('/passkey/add/verify', async (req, res) => {
 
 
 /**
- * GENERATE RECOVERY CODES: For users who have none (created before recovery codes
- * were implemented, or who have used all their codes).
- * Requires active session. Revokes any existing unused codes first.
+ * LIST PASSKEYS: Returns all passkey credentials for the authenticated user.
+ * Used by the profile page to show which devices are linked.
  */
+router.get('/passkeys', async (req, res) => {
+  const sessionToken = req.cookies?.[SESSION_COOKIE];
+  if (typeof sessionToken !== 'string' || !/^[a-f0-9]{64}$/.test(sessionToken)) {
+    return res.status(401).json({ success: false, message: 'Authentication required.' });
+  }
+  const sessionHash = hash(sessionToken);
+  try {
+    const sessionResult = await pool.query(
+      `SELECT user_id FROM public.user_sessions
+       WHERE session_token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW() LIMIT 1`,
+      [sessionHash]
+    );
+    if (!sessionResult.rowCount) {
+      return res.status(401).json({ success: false, message: 'Session expired.' });
+    }
+    const userId = sessionResult.rows[0].user_id;
+    const result = await pool.query(
+      `SELECT credential_id, device_type, backed_up, created_at, last_used_at, transports
+       FROM public.passkey_credentials
+       WHERE user_id = $1
+       ORDER BY created_at ASC`,
+      [userId]
+    );
+    return res.status(200).json({
+      success: true,
+      passkeys: result.rows.map((r, i) => ({
+        id: r.credential_id,
+        deviceType: r.device_type,
+        backedUp: r.backed_up,
+        transports: r.transports,
+        createdAt: r.created_at,
+        lastUsedAt: r.last_used_at,
+        label: i === 0 ? 'Primary device' : `Device ${i + 1}`
+      }))
+    });
+  } catch (error) {
+    console.error('List passkeys error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to list passkeys.' });
+  }
+});
+
+
+/**
+ * DEVICE LINK — STEP 1: Generate a 6-digit link code.
+ *
+ * Called from the already-authenticated device (the "approver").
+ * Returns a short-lived 6-digit code the user types on the new device.
+ * Code expires in 5 minutes. Only one active code per user at a time.
+ */
+const LINK_CODE_TTL_MINUTES = 5;
+
+router.post('/device-link/generate', async (req, res) => {
+  const sessionToken = req.cookies?.[SESSION_COOKIE];
+  if (typeof sessionToken !== 'string' || !/^[a-f0-9]{64}$/.test(sessionToken)) {
+    return res.status(401).json({ success: false, message: 'Authentication required.' });
+  }
+  const sessionHash = hash(sessionToken);
+
+  const client = await pool.connect();
+  try {
+    const sessionResult = await client.query(
+      `SELECT user_id FROM public.user_sessions
+       WHERE session_token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW() LIMIT 1`,
+      [sessionHash]
+    );
+    if (!sessionResult.rowCount) {
+      return res.status(401).json({ success: false, message: 'Session expired.' });
+    }
+    const userId = sessionResult.rows[0].user_id;
+
+    // Generate a 6-digit numeric code
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const codeHash = hash(code);
+    const linkId = randomUUID();
+
+    // Revoke any existing unused link codes for this user
+    await client.query(
+      `UPDATE public.webauthn_challenges
+       SET used_at = NOW()
+       WHERE user_id = $1 AND purpose = 'device_link' AND used_at IS NULL`,
+      [userId]
+    );
+
+    await client.query(
+      `INSERT INTO public.webauthn_challenges (id, user_id, challenge, purpose, expires_at)
+       VALUES ($1, $2, $3, 'device_link', NOW() + INTERVAL '${LINK_CODE_TTL_MINUTES} minutes')`,
+      [linkId, userId, codeHash]
+    );
+
+    return res.status(200).json({
+      success: true,
+      linkId,
+      code,
+      expiresInSeconds: LINK_CODE_TTL_MINUTES * 60
+    });
+  } catch (error) {
+    console.error('Device link generate error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to generate link code.' });
+  } finally {
+    client.release();
+  }
+});
+
+
+/**
+ * DEVICE LINK — STEP 2: New device enters the 6-digit code.
+ *
+ * Called from the NEW (unauthenticated) device.
+ * Validates the code and returns WebAuthn registration options.
+ * The new device then registers a passkey.
+ */
+const deviceLinkVerifySchema = z.object({
+  code: z.string().regex(/^\d{6}$/)
+});
+
+router.post('/device-link/verify', async (req, res) => {
+  const parsed = deviceLinkVerifySchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ success: false, message: 'Enter the 6-digit code shown on your other device.' });
+  }
+
+  const codeHash = hash(parsed.data.code);
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+
+    const challengeResult = await client.query(
+      `SELECT wc.id, wc.user_id, u.username, u.display_name
+       FROM public.webauthn_challenges wc
+       JOIN public.users u ON u.id = wc.user_id
+       WHERE wc.challenge = $1
+         AND wc.purpose = 'device_link'
+         AND wc.used_at IS NULL
+         AND wc.expires_at > NOW()
+         AND u.account_status = 'active'
+       FOR UPDATE OF wc
+       LIMIT 1`,
+      [codeHash]
+    );
+
+    if (!challengeResult.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, message: 'Code is invalid or has expired. Ask your other device to generate a new one.' });
+    }
+
+    const { id: challengeRowId, user_id: userId, username, display_name: displayName } = challengeResult.rows[0];
+
+    const existingCreds = await client.query(
+      `SELECT credential_id, transports FROM public.passkey_credentials WHERE user_id = $1`,
+      [userId]
+    );
+
+    const userHandle = userId.replace(/-/g, '');
+    const userID = Buffer.from(userHandle, 'hex');
+
+    const options = await generateRegistrationOptions({
+      rpName: RP_NAME,
+      rpID: RP_ID,
+      userID,
+      userName: username,
+      userDisplayName: displayName,
+      attestationType: 'none',
+      timeout: 120000,
+      excludeCredentials: existingCreds.rows.map(c => ({
+        id: c.credential_id,
+        transports: c.transports
+      })),
+      authenticatorSelection: {
+        residentKey: 'required',
+        userVerification: 'required'
+      }
+    });
+
+    const pendingId = randomUUID();
+    // Use the challenge row id as the device token hash to tie this registration to the link code
+    await client.query(
+      `INSERT INTO public.pending_passkey_registrations
+         (id, username, display_name, user_handle, challenge, expires_at, device_token_hash)
+       VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '10 minutes', $6)`,
+      [pendingId, username, displayName, userId, options.challenge, hash(challengeRowId)]
+    );
+
+    // Mark the link code as used so it can't be replayed
+    await client.query(
+      `UPDATE public.webauthn_challenges SET used_at = NOW() WHERE id = $1`,
+      [challengeRowId]
+    );
+
+    await client.query('COMMIT');
+
+    return res.status(200).json({
+      success: true,
+      pendingId,
+      challengeRowId,
+      displayName,
+      username,
+      options
+    });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Device link verify error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to verify link code.' });
+  } finally {
+    client.release();
+  }
+});
+
+
+/**
+ * DEVICE LINK — STEP 3: New device completes passkey registration.
+ *
+ * Called from the new device after the WebAuthn ceremony.
+ * Creates the passkey credential and a new session for the new device.
+ */
+const deviceLinkCompleteSchema = z.object({
+  pendingId: z.string().uuid(),
+  challengeRowId: z.string().uuid(),
+  response: z.unknown()
+});
+
+router.post('/device-link/complete', async (req, res) => {
+  const parsed = deviceLinkCompleteSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ success: false, message: 'Invalid request.' });
+  }
+  const { pendingId, challengeRowId, response } = parsed.data;
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const pendingResult = await client.query(
+      `SELECT * FROM public.pending_passkey_registrations
+       WHERE id = $1 AND device_token_hash = $2 AND used_at IS NULL AND expires_at > NOW()`,
+      [pendingId, hash(challengeRowId)]
+    );
+    if (!pendingResult.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, message: 'Link session expired. Start again.' });
+    }
+    const pending = pendingResult.rows[0];
+
+    let verification;
+    try {
+      verification = await verifyRegistrationResponse({
+        response: response as RegistrationResponseJSON,
+        expectedChallenge: pending.challenge,
+        expectedOrigin: ORIGIN,
+        expectedRPID: RP_ID,
+        requireUserPresence: true,
+        requireUserVerification: true
+      });
+    } catch {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, message: 'Passkey verification failed.' });
+    }
+
+    if (!verification.verified || !verification.registrationInfo) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, message: 'Passkey could not be verified.' });
+    }
+
+    const userResult = await client.query(
+      `SELECT id, username, display_name FROM public.users WHERE id = $1 AND account_status = 'active' LIMIT 1`,
+      [pending.user_handle]
+    );
+    if (!userResult.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, message: 'Account not found.' });
+    }
+    const user = userResult.rows[0];
+
+    await client.query(
+      `UPDATE public.pending_passkey_registrations SET used_at = NOW() WHERE id = $1`,
+      [pendingId]
+    );
+
+    const credential = verification.registrationInfo.credential;
+    const userAgent = req.get('user-agent')?.slice(0, 512) || null;
+    const ipAddress = req.ip || null;
+
+    await client.query(
+      `INSERT INTO public.passkey_credentials
+         (user_id, credential_id, public_key, counter, transports, device_type, backed_up)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (credential_id) DO NOTHING`,
+      [
+        user.id, credential.id, Buffer.from(credential.publicKey),
+        credential.counter, credential.transports || [],
+        verification.registrationInfo.credentialDeviceType,
+        verification.registrationInfo.credentialBackedUp
+      ]
+    );
+
+    const sessionToken = randomBytes(32).toString('hex');
+    const sessionTokenHash = hash(sessionToken);
+
+    await client.query(
+      `INSERT INTO public.user_sessions (user_id, session_token_hash, expires_at, ip_address, user_agent)
+       VALUES ($1, $2, NOW() + INTERVAL '${SESSION_DURATION_DAYS} days', $3, $4)`,
+      [user.id, sessionTokenHash, ipAddress, userAgent]
+    );
+
+    await client.query(
+      `INSERT INTO public.security_events (user_id, event_type, metadata, ip_address, user_agent)
+       VALUES ($1, 'device_linked', $2, $3, $4)`,
+      [
+        user.id,
+        JSON.stringify({ deviceType: verification.registrationInfo.credentialDeviceType, method: 'link_code' }),
+        ipAddress, userAgent
+      ]
+    );
+
+    await client.query('COMMIT');
+
+    // Set session cookie on the new device
+    setSessionCookie(res, sessionToken);
+
+    const profileCheck = await pool.query(
+      `SELECT 1 FROM public.user_survey_profiles WHERE user_id = $1 AND consented_at IS NOT NULL LIMIT 1`,
+      [user.id]
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: 'Device linked. You are now signed in.',
+      user: {
+        id: user.id,
+        username: user.username,
+        displayName: user.display_name,
+        hasSurveyProfile: (profileCheck.rowCount ?? 0) > 0
+      }
+    });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Device link complete error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to complete device linking.' });
+  } finally {
+    client.release();
+  }
+});
+
+
+
 router.post('/recovery-codes/generate', async (req, res) => {
   const sessionToken = req.cookies?.[SESSION_COOKIE];
   if (typeof sessionToken !== 'string' || !/^[a-f0-9]{64}$/.test(sessionToken)) {

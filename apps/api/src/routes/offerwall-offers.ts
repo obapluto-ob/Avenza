@@ -60,6 +60,7 @@ router.get('/offers', requireAuth, async (req, res) => {
 
     res.status(200).json({
       success: true,
+      providerId,
       items: feed.items,
       geo: feed.geo,
       app: feed.app,

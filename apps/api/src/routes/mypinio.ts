@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { pool } from '../db.js';
 import requireAuth from '../middleware/requireAuth.js';
+import detectProxy from '../middleware/detectProxy.js';
 import { fetchMyPinioSurveys } from '../integrations/mypinio/client.js';
 import { z } from 'zod';
 import verifyCountry from '../middleware/verifyCountry.js';
@@ -209,9 +210,19 @@ router.get('/offers', requireAuth, async (req, res) => {
   }
 });
 
-// POST /mypinio/offers/:offerId/start — country verification still required to start.
-router.post('/offers/:offerId/start', verifyCountry, requireAuth, async (req, res) => {
+// POST /mypinio/offers/:offerId/start — country verification + proxy detection required to start.
+router.post('/offers/:offerId/start', detectProxy, verifyCountry, requireAuth, async (req, res) => {
   const userId = res.locals.userId;
+
+  // Block VPN/proxy users from starting surveys
+  if (res.locals.proxyDetected) {
+    res.status(403).json({
+      success: false,
+      code: 'vpn_detected',
+      message: 'A VPN or proxy was detected on your connection. Disable it and try again. Survey providers require your real location to match survey targeting.'
+    });
+    return;
+  }
 
   const validation = z.string().uuid().safeParse(req.params.offerId);
 

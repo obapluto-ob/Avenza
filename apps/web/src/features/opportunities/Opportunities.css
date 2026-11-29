@@ -699,3 +699,62 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* ── Survey outcome banner ── */
+.opp-outcome-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  margin-bottom: 20px;
+  border: 1px solid;
+  animation: opp-fade-in 0.3s ease;
+}
+
+.opp-outcome-complete {
+  background: var(--c-success-bg);
+  border-color: rgba(16,185,129,0.25);
+  color: #6ee7b7;
+}
+
+.opp-outcome-screenout,
+.opp-outcome-cancelled {
+  background: var(--c-warn-bg);
+  border-color: rgba(245,158,11,0.25);
+  color: #fcd34d;
+}
+
+.opp-outcome-error {
+  background: var(--c-error-bg);
+  border-color: rgba(239,68,68,0.25);
+  color: #fca5a5;
+}
+
+.opp-outcome-icon { flex-shrink: 0; margin-top: 1px; }
+
+.opp-outcome-body { flex: 1; }
+
+.opp-outcome-body strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 3px;
+}
+
+.opp-outcome-body p {
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 0;
+  opacity: 0.85;
+}
+
+.opp-outcome-close {
+  flex-shrink: 0;
+  padding: 4px;
+  border-radius: var(--r-sm);
+  opacity: 0.6;
+  transition: opacity var(--t-fast);
+}
+
+.opp-outcome-close:hover { opacity: 1; }

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid, RefreshCw, Clock, Coins, ArrowUpRight,
-  AlertCircle, Info, Zap, Search, ChevronRight, ExternalLink,
-  Globe, DollarSign, TrendingUp, Lock, Filter
+  AlertCircle, Info, Zap, Search, ChevronRight,
+  Globe, DollarSign, TrendingUp, Lock,
+  CheckCircle2, ShieldOff, X
 } from 'lucide-react';
 
 import AppShell from '../../components/AppShell';
@@ -17,30 +19,6 @@ import './Opportunities.css';
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
 type Tab = 'surveys' | 'offerwall';
-
-// OfferwallApi feed item shape
-interface FeedItem {
-  type: string;        // ptc | video | shortlink | task | offer
-  id: string;
-  title: string;
-  description: string;
-  reward: number;
-  reward_usd: number;
-  reward_name: string;
-  duration?: number;
-  adMode?: string;
-  url: string | null;
-  image?: string;
-  os?: string[];
-  variable?: boolean;
-  category?: string;
-  featured?: boolean;
-  has_events?: boolean;
-  events?: Array<{ id: string; title: string; reward: string; reward_usd: number }>;
-  proofType?: string;
-  proofHint?: string;
-  targetUrl?: string;
-}
 
 // Approximate local currency rates vs USD (for display only — not financial).
 const LOCAL_RATES: Record<string, { symbol: string; rate: number; name: string }> = {
@@ -78,6 +56,69 @@ function formatLocal(usd: number, countryCode: string): string | null {
     ? `${rate.symbol} ${(val / 1000).toFixed(1)}k`
     : `${rate.symbol} ${val.toFixed(0)}`;
   return formatted;
+}
+
+// ── Offerwall iFrame embed ──────────────────────────────────
+
+const OW_APP_ID = '69d153f5d23e7b2d0b056eefd5ac4924';
+
+function OfferwallEmbed() {
+  const [providerId, setProviderId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    // Get the user's stable offerwall provider ID from the backend
+    fetch(`${API_URL}/offerwall/offers`, { credentials: 'include' })
+      .then(r => r.json())
+      .then(d => {
+        if (d.success && d.providerId) {
+          setProviderId(d.providerId);
+        } else if (d.providerId) {
+          setProviderId(d.providerId);
+        } else {
+          setError('Unable to load offers. Please try again.');
+        }
+      })
+      .catch(() => setError('Unable to load offers.'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) return (
+    <div className="opp-ow-iframe-wrap">
+      <div className="opp-ow-iframe-loading">
+        <RefreshCw size={20} className="av-spin" />
+        <span>Loading offers...</span>
+      </div>
+    </div>
+  );
+
+  if (error) return (
+    <div className="av-alert av-alert-error" style={{ margin: '16px 0' }}>
+      <AlertCircle size={15} /> {error}
+    </div>
+  );
+
+  if (!providerId) return null;
+
+  const iframeSrc = `https://offerwallapi.com/offerwall/${OW_APP_ID}/${encodeURIComponent(providerId)}`;
+
+  return (
+    <div className="opp-ow-iframe-wrap">
+      <div className="opp-ow-iframe-notice">
+        <Info size={12} />
+        <span>Offers are region-specific. Rewards are credited automatically after completion is verified by the provider.</span>
+      </div>
+      <iframe
+        src={iframeSrc}
+        className="opp-ow-iframe"
+        scrolling="yes"
+        frameBorder="0"
+        allow="notifications"
+        title="Avenza Offers"
+      />
+    </div>
+  );
 }
 
 // ── Survey card ──────────────────────────────────────────────
@@ -217,143 +258,6 @@ function SurveyCard({
   );
 }
 
-// ── Offerwall card ───────────────────────────────────────────
-
-const TYPE_LABELS: Record<string, string> = {
-  ptc: 'PTC', video: 'Video', shortlink: 'Shortlink',
-  task: 'Task', offer: 'Offer', survey: 'Survey',
-};
-
-const TYPE_BADGE: Record<string, string> = {
-  ptc: 'av-badge-blue', video: 'av-badge-purple', shortlink: 'av-badge-orange',
-  task: 'av-badge-teal', offer: 'av-badge-green', survey: 'av-badge-blue',
-};
-
-function OfferwallCard({ offer }: { offer: FeedItem }) {
-  const [showDetails, setShowDetails] = useState(false);
-
-  function handleOpen() {
-    if (!offer.url) return;
-    try {
-      const u = new URL(offer.url);
-      if (u.protocol === 'https:') window.open(u.toString(), '_blank', 'noopener,noreferrer');
-    } catch { /* invalid url */ }
-  }
-
-  const rewardDisplay = offer.variable
-    ? 'Variable reward'
-    : `${Number(offer.reward).toLocaleString()} ${offer.reward_name}`;
-
-  const usdDisplay = offer.variable || !offer.reward_usd
-    ? null
-    : `$${Number(offer.reward_usd).toFixed(3)}`;
-
-  const typeLabel = TYPE_LABELS[offer.type] ?? offer.type;
-  const badgeClass = TYPE_BADGE[offer.type] ?? 'av-badge-green';
-
-  const ctaLabel = {
-    task: 'View task',
-    shortlink: 'Open link',
-    video: 'Watch & earn',
-    ptc: 'View ad',
-    offer: 'Start offer',
-    survey: 'Take survey',
-  }[offer.type] ?? 'Start';
-
-  return (
-    <article className={`opp-card opp-ow-card${offer.featured ? ' opp-card-featured' : ''}`}>
-      {/* Image banner */}
-      {offer.image && (
-        <div className="opp-ow-image-wrap">
-          <img src={offer.image} alt={offer.title} className="opp-ow-image" loading="lazy" />
-          {offer.featured && <span className="opp-ow-featured-ribbon">⭐ Featured</span>}
-        </div>
-      )}
-
-      {/* Header */}
-      <div className="opp-card-header">
-        <span className={`av-badge ${badgeClass}`}>{typeLabel}</span>
-        {!offer.image && offer.featured && <span className="opp-featured-badge">⭐ Featured</span>}
-        {offer.os && offer.os.length > 0 && (
-          <span className="opp-platform-badges">
-            {offer.os.includes('web') && <span title="Web">🌐</span>}
-            {offer.os.includes('android') && <span title="Android">🤖</span>}
-            {offer.os.includes('ios') && <span title="iOS">🍎</span>}
-          </span>
-        )}
-      </div>
-
-      {/* Title */}
-      <h3 className="opp-card-title">{offer.title}</h3>
-
-      {/* Description */}
-      {offer.description && (
-        <p className="opp-card-desc">{offer.description}</p>
-      )}
-
-      {/* Reward */}
-      <div className="opp-ow-reward">
-        <div className="opp-ow-reward-main">
-          <Coins size={14} />
-          <span>{rewardDisplay}</span>
-        </div>
-        {usdDisplay && (
-          <span className="opp-ow-reward-usd">{usdDisplay}</span>
-        )}
-        {offer.variable && (
-          <span className="opp-ow-reward-variable">Earn more per step</span>
-        )}
-      </div>
-
-      {/* Duration / adMode */}
-      {(offer.duration || offer.adMode) && (
-        <div className="opp-card-meta">
-          {offer.duration && <span className="opp-meta-item"><Clock size={11} />{offer.duration}s</span>}
-          {offer.adMode && <span className="opp-meta-item opp-meta-category">{offer.adMode}</span>}
-        </div>
-      )}
-
-      {/* Multi-step events */}
-      {offer.has_events && offer.events && offer.events.length > 0 && (
-        <div className="opp-events">
-          <button className="opp-events-toggle" onClick={() => setShowDetails(v => !v)}>
-            {showDetails ? 'Hide' : 'Show'} {offer.events.length} steps
-            <ChevronRight size={12} style={{ transform: showDetails ? 'rotate(90deg)' : 'none', transition: '0.2s' }} />
-          </button>
-          {showDetails && (
-            <ol className="opp-events-list">
-              {offer.events.map((e, i) => (
-                <li key={e.id}>
-                  <span className="opp-event-num">{i + 1}</span>
-                  <span className="opp-event-title">{e.title}</span>
-                  <span className="opp-event-reward">+{e.reward}</span>
-                </li>
-              ))}
-            </ol>
-          )}
-        </div>
-      )}
-
-      {/* Task proof hint */}
-      {offer.type === 'task' && offer.proofHint && (
-        <div className="opp-card-notice">
-          <Info size={12} />
-          <span>Proof required: {offer.proofHint}</span>
-        </div>
-      )}
-
-      <button
-        className="av-btn av-btn-primary opp-card-cta"
-        onClick={handleOpen}
-        disabled={!offer.url}
-        aria-label={`${ctaLabel}: ${offer.title}`}
-      >
-        {ctaLabel} <ExternalLink size={13} />
-      </button>
-    </article>
-  );
-}
-
 // ── Survey flow overlay ──────────────────────────────────────
 
 function SurveyFlowOverlay({
@@ -469,17 +373,35 @@ function SkeletonGrid() {
 // ── Main page ────────────────────────────────────────────────
 
 export default function Opportunities() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const bannerRef = useRef<HTMLDivElement>(null);
+
+  // Read survey outcome from URL params (set by mypinio-callbacks redirect)
+  const [surveyOutcome, setSurveyOutcome] = useState<{
+    outcome: string;
+    reason: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const outcome = params.get('survey_outcome');
+    const reason = params.get('survey_reason');
+    if (outcome) {
+      setSurveyOutcome({ outcome, reason: reason ?? outcome });
+      // Clean the URL without re-rendering the whole page
+      navigate('/opportunities', { replace: true });
+      setTimeout(() => bannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 100);
+    }
+  }, [location.search, navigate]);
   const [tab, setTab] = useState<Tab>('surveys');
 
   const [surveys, setSurveys] = useState<ExtendedSurveyOpportunity[]>([]);
   const [surveysLoading, setSurveysLoading] = useState(true);
   const [surveysError, setSurveysError] = useState('');
 
-  const [owOffers, setOwOffers] = useState<FeedItem[]>([]);
   const [owLoading, setOwLoading] = useState(false);
-  const [owError, setOwError] = useState('');
   const [owLoaded, setOwLoaded] = useState(false);
-  const [owFilter, setOwFilter] = useState<string>('all');
 
   const [selectedSurvey, setSelectedSurvey] = useState<ExtendedSurveyOpportunity | null>(null);
   const [startingId, setStartingId] = useState<string | null>(null);
@@ -500,18 +422,8 @@ export default function Opportunities() {
 
   const loadOfferwall = useCallback(async () => {
     setOwLoading(true);
-    setOwError('');
     try {
-      const res = await fetch(`${API_URL}/offerwall/offers`, {
-        credentials: 'include',
-        headers: { Accept: 'application/json' },
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.message || 'Unable to load offers.');
-      setOwOffers(data.items ?? []);
       setOwLoaded(true);
-    } catch (err) {
-      setOwError(err instanceof Error ? err.message : 'Unable to load offers.');
     } finally {
       setOwLoading(false);
     }
@@ -539,7 +451,13 @@ export default function Opportunities() {
       setSelectedSurvey(null);
       window.location.assign(dest.toString());
     } catch (err) {
-      setStartError(err instanceof Error ? err.message : 'Unable to start survey.');
+      const msg = err instanceof Error ? err.message : 'Unable to start survey.';
+      // Surface VPN detection as a specific error
+      if (msg.toLowerCase().includes('vpn') || msg.toLowerCase().includes('proxy')) {
+        setStartError('\ud83d\udea8 VPN or proxy detected. Disable it and try again. Survey providers require your real location.');
+      } else {
+        setStartError(msg);
+      }
       setStartingId(null);
     }
   }
@@ -547,10 +465,6 @@ export default function Opportunities() {
   const isRefreshing = tab === 'surveys' ? surveysLoading : owLoading;
   const eligibleCount = surveys.filter(s => s.eligible !== false).length;
   const ineligibleCount = surveys.length - eligibleCount;
-
-  // Offerwall filter
-  const owTypes = ['all', ...Array.from(new Set(owOffers.map(o => o.type)))];
-  const owFiltered = owFilter === 'all' ? owOffers : owOffers.filter(o => o.type === owFilter);
 
   return (
     <AppShell>
@@ -562,6 +476,46 @@ export default function Opportunities() {
           loading={startingId !== null}
           error={startError}
         />
+      )}
+
+      {/* Survey outcome banner */}
+      {surveyOutcome && (
+        <div
+          ref={bannerRef}
+          className={`opp-outcome-banner opp-outcome-${surveyOutcome.outcome}`}
+        >
+          <div className="opp-outcome-icon">
+            {surveyOutcome.outcome === 'complete' ? <CheckCircle2 size={18} /> :
+             surveyOutcome.outcome === 'screenout' ? <ShieldOff size={18} /> :
+             <AlertCircle size={18} />}
+          </div>
+          <div className="opp-outcome-body">
+            {surveyOutcome.outcome === 'complete' && (
+              <><strong>Survey submitted</strong><p>Your response has been received. Rewards are credited after provider verification — this can take minutes to hours.</p></>
+            )}
+            {surveyOutcome.outcome === 'screenout' && surveyOutcome.reason === 'quota_full' && (
+              <><strong>Survey quota full</strong><p>This survey reached its target number of responses before you finished. No reward was lost — try another survey.</p></>
+            )}
+            {surveyOutcome.outcome === 'screenout' && surveyOutcome.reason === 'quality_fail' && (
+              <><strong>Response quality check</strong><p>The survey provider flagged a quality issue with your responses. Ensure you answer carefully and honestly.</p></>
+            )}
+            {surveyOutcome.outcome === 'screenout' && surveyOutcome.reason === 'screened_out' && (
+              <><strong>Not qualified for this survey</strong><p>The survey provider determined you don't match the target profile for this survey. This is normal — try a different one.</p></>
+            )}
+            {surveyOutcome.outcome === 'cancelled' && (
+              <><strong>Survey cancelled</strong><p>You left the survey before completing it. No reward was credited.</p></>
+            )}
+            {surveyOutcome.outcome === 'error' && surveyOutcome.reason === 'vpn_detected' && (
+              <><strong>VPN or proxy detected</strong><p>Your connection was flagged as a VPN or proxy. Disable it and try again. Survey providers require your real location.</p></>
+            )}
+            {surveyOutcome.outcome === 'error' && surveyOutcome.reason !== 'vpn_detected' && (
+              <><strong>Something went wrong</strong><p>We couldn't verify your survey response. Contact support if you believe this is an error.</p></>
+            )}
+          </div>
+          <button className="opp-outcome-close" onClick={() => setSurveyOutcome(null)} aria-label="Dismiss">
+            <X size={15} />
+          </button>
+        </div>
       )}
 
       {/* Page heading */}
@@ -601,9 +555,6 @@ export default function Opportunities() {
         >
           <Search size={14} />
           Offers
-          {owOffers.length > 0 && (
-            <span className="av-tab-count">{owOffers.length}</span>
-          )}
         </button>
       </div>
 
@@ -655,73 +606,7 @@ export default function Opportunities() {
 
       {/* ── Offerwall tab ── */}
       {tab === 'offerwall' && (
-        <div className="opp-tab-content">
-          {owLoading ? (
-            <SkeletonGrid />
-          ) : owError ? (
-            <div className="av-alert av-alert-error">
-              <AlertCircle size={15} />
-              {owError}
-            </div>
-          ) : owOffers.length === 0 ? (
-            <div className="av-empty">
-              <div className="av-empty-icon"><Zap size={22} /></div>
-              <h3>No offers available</h3>
-              <p>Offers are region-specific and updated regularly. Check back soon.</p>
-              <button className="av-btn av-btn-secondary" onClick={loadOfferwall}>
-                <RefreshCw size={14} /> Try again
-              </button>
-            </div>
-          ) : (
-            <>
-              {/* How it works */}
-              <div className="opp-ow-explainer">
-                <div className="opp-ow-explainer-item">
-                  <span className="opp-ow-explainer-icon">👁</span>
-                  <div><strong>PTC</strong><p>View an ad for a set time and earn points.</p></div>
-                </div>
-                <div className="opp-ow-explainer-item">
-                  <span className="opp-ow-explainer-icon">🎬</span>
-                  <div><strong>Video</strong><p>Watch a short video to completion.</p></div>
-                </div>
-                <div className="opp-ow-explainer-item">
-                  <span className="opp-ow-explainer-icon">🔗</span>
-                  <div><strong>Shortlink</strong><p>Visit a link, wait briefly, earn points.</p></div>
-                </div>
-                <div className="opp-ow-explainer-item">
-                  <span className="opp-ow-explainer-icon">📋</span>
-                  <div><strong>Task / Offer</strong><p>Complete an action like signing up or installing an app.</p></div>
-                </div>
-              </div>
-
-              {/* Type filter */}
-              {owTypes.length > 2 && (
-                <div className="opp-ow-filter">
-                  <Filter size={12} />
-                  {owTypes.map(t => (
-                    <button
-                      key={t}
-                      className={`opp-ow-filter-btn${owFilter === t ? ' active' : ''}`}
-                      onClick={() => setOwFilter(t)}
-                    >
-                      {t === 'all' ? `All (${owOffers.length})` : `${TYPE_LABELS[t] ?? t} (${owOffers.filter(o => o.type === t).length})`}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="opp-info-bar">
-                <Info size={13} />
-                <span>{owFiltered.length} offer{owFiltered.length !== 1 ? 's' : ''}{owFilter !== 'all' ? ` · ${TYPE_LABELS[owFilter] ?? owFilter} only` : ''} · Rewards credited after completion is verified</span>
-              </div>
-              <div className="opp-grid">
-                {owFiltered.map(offer => (
-                  <OfferwallCard key={`${offer.type}-${offer.id}`} offer={offer} />
-                ))}
-              </div>
-            </>
-          )}
-        </div>
+        <OfferwallEmbed />
       )}
     </AppShell>
   );

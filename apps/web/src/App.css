@@ -775,7 +775,7 @@ a {
   outline: none;
   background: #f9fcfa;
   color: #1b382b;
-  font-size: 13px;
+  font-size: 16px; /* 16px prevents iOS auto-zoom on focus */
   font-weight: 500;
   transition:
     border-color .2s ease,

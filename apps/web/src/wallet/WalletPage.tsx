@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Wallet, Coins, ArrowDownLeft, ArrowUpRight,
   RefreshCw, AlertCircle, Clock, CheckCircle2,
-  XCircle, TrendingUp, Info
+  TrendingUp, Info, Sparkles, Send
 } from 'lucide-react';
 
 import AppShell from '../components/AppShell';
@@ -28,47 +28,29 @@ interface Transaction {
   createdAt: string;
 }
 
-const TX_LABELS: Record<string, { label: string; sign: '+' | '-'; color: string }> = {
-  survey_credit:               { label: 'Survey reward',        sign: '+', color: 'green' },
-  survey_reinstatement_credit: { label: 'Reward reinstated',    sign: '+', color: 'green' },
-  offerwall_credit:            { label: 'Offer reward',         sign: '+', color: 'green' },
-  withdrawal_debit:            { label: 'Withdrawal',           sign: '-', color: 'red'   },
-  reversal:                    { label: 'Reward reversed',      sign: '-', color: 'red'   },
-  offerwall_reversal:          { label: 'Offer reversed',       sign: '-', color: 'red'   },
-  adjustment_credit:           { label: 'Adjustment',           sign: '+', color: 'blue'  },
-  adjustment_debit:            { label: 'Adjustment',           sign: '-', color: 'red'   },
+const TX_META: Record<string, { label: string; sign: '+' | '-'; color: string; icon: string }> = {
+  survey_credit:               { label: 'Survey reward',     sign: '+', color: 'green',  icon: '📋' },
+  survey_reinstatement_credit: { label: 'Reward reinstated', sign: '+', color: 'green',  icon: '↩️' },
+  offerwall_credit:            { label: 'Offer reward',      sign: '+', color: 'green',  icon: '⚡' },
+  withdrawal_debit:            { label: 'Withdrawal',        sign: '-', color: 'red',    icon: '💸' },
+  reversal:                    { label: 'Reward reversed',   sign: '-', color: 'red',    icon: '↩' },
+  offerwall_reversal:          { label: 'Offer reversed',    sign: '-', color: 'red',    icon: '↩' },
+  adjustment_credit:           { label: 'Adjustment',        sign: '+', color: 'blue',   icon: '⚙️' },
+  adjustment_debit:            { label: 'Adjustment',        sign: '-', color: 'red',    icon: '⚙️' },
 };
 
 function txMeta(type: string) {
-  return TX_LABELS[type] ?? { label: type, sign: '+' as const, color: 'blue' };
+  return TX_META[type] ?? { label: type, sign: '+' as const, color: 'blue', icon: '•' };
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, {
-    day: 'numeric', month: 'short', year: 'numeric',
-    hour: '2-digit', minute: '2-digit'
-  });
-}
-
-function StatCard({ icon, label, value, unit, sub }: {
-  icon: React.ReactNode;
-  label: string;
-  value: number;
-  unit: string;
-  sub?: string;
-}) {
-  return (
-    <div className="wlt-stat">
-      <div className="wlt-stat-icon">{icon}</div>
-      <div className="wlt-stat-body">
-        <span className="wlt-stat-label">{label}</span>
-        <span className="wlt-stat-value">
-          {value.toLocaleString()} <span className="wlt-stat-unit">{unit}</span>
-        </span>
-        {sub && <span className="wlt-stat-sub">{sub}</span>}
-      </div>
-    </div>
-  );
+  const d = new Date(iso);
+  const now = new Date();
+  const diff = now.getTime() - d.getTime();
+  if (diff < 60000) return 'Just now';
+  if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+  if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export default function WalletPage() {
@@ -79,6 +61,7 @@ export default function WalletPage() {
   const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawError, setWithdrawError] = useState('');
   const [withdrawSuccess, setWithdrawSuccess] = useState('');
+  const [showWithdraw, setShowWithdraw] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -86,17 +69,14 @@ export default function WalletPage() {
     try {
       const [summaryRes, txRes] = await Promise.all([
         fetch(`${API_URL}/wallet/summary`, { credentials: 'include' }),
-        fetch(`${API_URL}/wallet/transactions?limit=30`, { credentials: 'include' }),
+        fetch(`${API_URL}/wallet/transactions?limit=50`, { credentials: 'include' }),
       ]);
-
       if (!summaryRes.ok) {
         const d = await summaryRes.json().catch(() => ({}));
         throw new Error((d as { message?: string }).message || 'Unable to load wallet.');
       }
-
       const summaryData = await summaryRes.json();
       setSummary(summaryData.summary);
-
       if (txRes.ok) {
         const txData = await txRes.json();
         setTransactions(txData.transactions ?? []);
@@ -124,6 +104,7 @@ export default function WalletPage() {
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.message || 'Withdrawal request failed.');
       setWithdrawSuccess(data.message || 'Withdrawal request submitted.');
+      setShowWithdraw(false);
       void load();
     } catch (err) {
       setWithdrawError(err instanceof Error ? err.message : 'Unable to request withdrawal.');
@@ -135,153 +116,194 @@ export default function WalletPage() {
   return (
     <AppShell>
       <div className="wlt-page">
-        {/* Header */}
-        <div className="wlt-page-header">
-          <div className="av-page-heading">
-            <span className="av-eyebrow"><Wallet size={12} /> Wallet</span>
-            <h1>Your wallet</h1>
-            <p>Track your earnings and request withdrawals.</p>
+
+        {/* ── Hero balance card ── */}
+        <div className="wlt-hero">
+          <div className="wlt-hero-bg" aria-hidden="true" />
+
+          <div className="wlt-hero-top">
+            <div className="wlt-hero-label">
+              <Wallet size={14} />
+              <span>Available balance</span>
+            </div>
+            <button
+              className="wlt-hero-refresh"
+              onClick={load}
+              disabled={loading}
+              aria-label="Refresh"
+            >
+              <RefreshCw size={14} className={loading ? 'av-spin' : ''} />
+            </button>
           </div>
-          <button
-            className="av-btn av-btn-secondary"
-            onClick={load}
-            disabled={loading}
-            aria-label="Refresh wallet"
-          >
-            <RefreshCw size={14} className={loading ? 'av-spin' : ''} />
-            <span className="wlt-refresh-label">Refresh</span>
-          </button>
+
+          {loading && !summary ? (
+            <div className="wlt-hero-skeleton">
+              <div className="av-skeleton" style={{ height: 56, width: 220, borderRadius: 12 }} />
+              <div className="av-skeleton" style={{ height: 16, width: 140, borderRadius: 8, marginTop: 12 }} />
+            </div>
+          ) : summary ? (
+            <>
+              <div className="wlt-hero-amount">
+                <span className="wlt-hero-number">{summary.balance.toLocaleString()}</span>
+                <span className="wlt-hero-unit">{summary.unit}</span>
+              </div>
+
+              {summary.pendingRewards > 0 && (
+                <div className="wlt-hero-pending">
+                  <Clock size={12} />
+                  <span>{summary.pendingRewards.toLocaleString()} {summary.unit} pending verification</span>
+                </div>
+              )}
+
+              <div className="wlt-hero-actions">
+                <button
+                  className="wlt-action-btn wlt-action-primary"
+                  onClick={() => setShowWithdraw(true)}
+                  disabled={summary.balance <= 0}
+                >
+                  <Send size={15} />
+                  Withdraw
+                </button>
+                <button
+                  className="wlt-action-btn wlt-action-secondary"
+                  onClick={() => window.location.href = '/opportunities'}
+                >
+                  <Sparkles size={15} />
+                  Earn more
+                </button>
+              </div>
+            </>
+          ) : null}
         </div>
 
         {error && (
-          <div className="av-alert av-alert-error" style={{ marginBottom: 24 }}>
+          <div className="av-alert av-alert-error">
             <AlertCircle size={15} /> {error}
           </div>
         )}
 
-        {loading && !summary ? (
-          <div className="wlt-skeleton-wrap">
-            <div className="wlt-stats-grid">
-              {[1, 2, 3].map(i => (
-                <div key={i} className="wlt-stat">
-                  <div className="av-skeleton" style={{ width: 44, height: 44, borderRadius: 12 }} />
-                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <div className="av-skeleton" style={{ height: 12, width: '50%' }} />
-                    <div className="av-skeleton" style={{ height: 22, width: '70%' }} />
-                  </div>
-                </div>
-              ))}
+        {/* ── Stats row ── */}
+        {summary && (
+          <div className="wlt-stats-row">
+            <div className="wlt-stat-pill">
+              <TrendingUp size={14} />
+              <div>
+                <span className="wlt-stat-pill-label">Total earned</span>
+                <span className="wlt-stat-pill-val">{summary.totalEarned.toLocaleString()} <em>{summary.unit}</em></span>
+              </div>
+            </div>
+            <div className="wlt-stat-pill">
+              <ArrowDownLeft size={14} />
+              <div>
+                <span className="wlt-stat-pill-label">Withdrawn</span>
+                <span className="wlt-stat-pill-val">{summary.totalWithdrawn.toLocaleString()} <em>{summary.unit}</em></span>
+              </div>
+            </div>
+            <div className="wlt-stat-pill">
+              <Clock size={14} />
+              <div>
+                <span className="wlt-stat-pill-label">Pending</span>
+                <span className="wlt-stat-pill-val">{summary.pendingRewards.toLocaleString()} <em>{summary.unit}</em></span>
+              </div>
             </div>
           </div>
-        ) : summary ? (
-          <>
-            {/* Balance hero */}
-            <div className="wlt-balance-card av-card">
-              <div className="wlt-balance-label">
-                <Coins size={16} />
-                Available balance
-              </div>
-              <div className="wlt-balance-amount">
-                {summary.balance.toLocaleString()}
-                <span className="wlt-balance-unit">{summary.unit}</span>
-              </div>
-              {summary.pendingRewards > 0 && (
-                <div className="wlt-pending-note">
-                  <Clock size={13} />
-                  {summary.pendingRewards.toLocaleString()} {summary.unit} pending provider verification
-                </div>
-              )}
+        )}
 
-              {/* Withdrawal */}
-              <div className="wlt-withdraw-section">
-                {withdrawSuccess && (
-                  <div className="av-alert av-alert-success">
-                    <CheckCircle2 size={15} /> {withdrawSuccess}
-                  </div>
-                )}
-                {withdrawError && (
-                  <div className="av-alert av-alert-error">
-                    <AlertCircle size={15} /> {withdrawError}
-                  </div>
-                )}
-                <div className="wlt-withdraw-info">
-                  <Info size={13} />
-                  <span>Withdrawals are reviewed and processed manually. A minimum balance is required. You will be contacted once your request is approved.</span>
-                </div>
-                <button
-                  className="av-btn av-btn-primary wlt-withdraw-btn"
-                  onClick={requestWithdrawal}
-                  disabled={withdrawing || summary.balance <= 0}
-                >
-                  {withdrawing ? (
-                    <><RefreshCw size={14} className="av-spin" /> Processing...</>
-                  ) : (
-                    <><ArrowUpRight size={14} /> Request withdrawal</>
-                  )}
-                </button>
-              </div>
+        {/* ── Transaction history ── */}
+        {summary && (
+          <div className="wlt-tx-section">
+            <div className="wlt-tx-header">
+              <h2 className="wlt-tx-title">Transactions</h2>
+              <span className="wlt-tx-count">{transactions.length}</span>
             </div>
 
-            {/* Stats */}
-            <div className="wlt-stats-grid">
-              <StatCard
-                icon={<TrendingUp size={18} />}
-                label="Total earned"
-                value={summary.totalEarned}
-                unit={summary.unit}
-              />
-              <StatCard
-                icon={<ArrowDownLeft size={18} />}
-                label="Total withdrawn"
-                value={summary.totalWithdrawn}
-                unit={summary.unit}
-              />
-              <StatCard
-                icon={<Clock size={18} />}
-                label="Pending"
-                value={summary.pendingRewards}
-                unit={summary.unit}
-                sub="Awaiting verification"
-              />
-            </div>
-
-            {/* Transaction history */}
-            <div className="wlt-tx-section">
-              <h2 className="wlt-tx-title">Transaction history</h2>
-
-              {transactions.length === 0 ? (
-                <div className="av-empty">
-                  <div className="av-empty-icon"><Coins size={22} /></div>
-                  <h3>No transactions yet</h3>
-                  <p>Complete surveys or offers to start earning. Your transaction history will appear here.</p>
-                </div>
-              ) : (
-                <div className="wlt-tx-list">
-                  {transactions.map(tx => {
-                    const meta = txMeta(tx.transactionType);
-                    return (
-                      <div key={tx.id} className="wlt-tx-row">
-                        <div className={`wlt-tx-icon wlt-tx-icon-${meta.color}`}>
-                          {meta.sign === '+' ? <ArrowDownLeft size={15} /> : <XCircle size={15} />}
+            {transactions.length === 0 ? (
+              <div className="av-empty">
+                <div className="av-empty-icon"><Coins size={22} /></div>
+                <h3>No transactions yet</h3>
+                <p>Complete surveys or offers to start earning. Your history will appear here.</p>
+              </div>
+            ) : (
+              <div className="wlt-tx-list">
+                {transactions.map((tx, idx) => {
+                  const meta = txMeta(tx.transactionType);
+                  const showDate = idx === 0 || formatDate(tx.createdAt) !== formatDate(transactions[idx - 1].createdAt);
+                  return (
+                    <div key={tx.id}>
+                      {showDate && (
+                        <div className="wlt-tx-date-sep">{formatDate(tx.createdAt)}</div>
+                      )}
+                      <div className="wlt-tx-row">
+                        <div className={`wlt-tx-dot wlt-tx-dot-${meta.color}`}>
+                          <span>{meta.icon}</span>
                         </div>
                         <div className="wlt-tx-body">
                           <span className="wlt-tx-label">{meta.label}</span>
                           {tx.description && (
                             <span className="wlt-tx-desc">{tx.description}</span>
                           )}
-                          <span className="wlt-tx-date">{formatDate(tx.createdAt)}</span>
                         </div>
-                        <span className={`wlt-tx-amount wlt-tx-amount-${meta.color}`}>
-                          {meta.sign}{tx.amount.toLocaleString()} {tx.unit}
-                        </span>
+                        <div className="wlt-tx-right">
+                          <span className={`wlt-tx-amount wlt-tx-amount-${meta.color}`}>
+                            {meta.sign}{tx.amount.toLocaleString()}
+                          </span>
+                          <span className="wlt-tx-unit">{tx.unit}</span>
+                        </div>
                       </div>
-                    );
-                  })}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── Withdrawal modal ── */}
+        {showWithdraw && summary && (
+          <div className="wlt-modal-overlay" onClick={() => !withdrawing && setShowWithdraw(false)}>
+            <div className="wlt-modal" onClick={e => e.stopPropagation()}>
+              <div className="wlt-modal-header">
+                <h3>Request withdrawal</h3>
+                <button className="wlt-modal-close" onClick={() => setShowWithdraw(false)} disabled={withdrawing}>✕</button>
+              </div>
+
+              <div className="wlt-modal-balance">
+                <Coins size={18} />
+                <span>{summary.balance.toLocaleString()} {summary.unit} available</span>
+              </div>
+
+              <div className="wlt-modal-info">
+                <Info size={13} />
+                <p>Withdrawals are reviewed manually. You'll be contacted with payout details once your request is approved. Minimum balance required.</p>
+              </div>
+
+              {withdrawSuccess && (
+                <div className="av-alert av-alert-success">
+                  <CheckCircle2 size={15} /> {withdrawSuccess}
                 </div>
               )}
+              {withdrawError && (
+                <div className="av-alert av-alert-error">
+                  <AlertCircle size={15} /> {withdrawError}
+                </div>
+              )}
+
+              <div className="wlt-modal-actions">
+                <button className="av-btn av-btn-secondary" onClick={() => setShowWithdraw(false)} disabled={withdrawing}>
+                  Cancel
+                </button>
+                <button className="av-btn av-btn-primary" onClick={requestWithdrawal} disabled={withdrawing}>
+                  {withdrawing ? (
+                    <><RefreshCw size={14} className="av-spin" /> Submitting...</>
+                  ) : (
+                    <><ArrowUpRight size={14} /> Confirm request</>
+                  )}
+                </button>
+              </div>
             </div>
-          </>
-        ) : null}
+          </div>
+        )}
+
       </div>
     </AppShell>
   );
