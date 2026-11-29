@@ -134,7 +134,7 @@ export default function OfferwallPage() {
 
         {/* Min withdrawal */}
         <div className="ow-min-notice">
-          <strong>Minimum withdrawal:</strong> 1,000 pts &nbsp;·&nbsp; 5% platform fee &nbsp;·&nbsp; Paid via M-Pesa
+          <strong>Minimum withdrawal:</strong> 1,000 pts &nbsp;·&nbsp; 5% platform fee &nbsp;·&nbsp; Processed manually within 1–3 business days
         </div>
 
       </div>

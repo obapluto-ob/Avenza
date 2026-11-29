@@ -227,7 +227,7 @@ router.post('/withdraw', async (_req, res) => {
 
     res.status(200).json({
       success: true,
-      message: `Withdrawal request submitted for ${balance.toLocaleString()} ${unit}. Processing via M-Pesa within 1–3 business days.`
+      message: `Withdrawal request submitted for ${balance.toLocaleString()} ${unit}. Your request will be reviewed and processed within 1–3 business days.`
     });
   } catch (error) {
     console.error('Withdrawal request error:', error);

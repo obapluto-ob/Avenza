@@ -260,20 +260,6 @@ router.post('/offers/:offerId/start', detectProxy, verifyCountry, requireAuth, a
     }
 
     const offer = offerResult.rows[0];
-    const currentCountry = res.locals.country as string;
-
-    // User is not in the survey's target country — tell them clearly.
-    if (currentCountry !== offer.country) {
-      res.status(403).json({
-        success: false,
-        code: 'not_eligible',
-        surveyCountry: offer.country,
-        userCountry: currentCountry,
-        message: `This survey is only available to residents of ${countryLabel(offer.country)}. You are currently in ${countryLabel(currentCountry)} and are not eligible to start it.`
-      });
-      return;
-    }
-
     const subId1 = randomUUID();
 
     const providerResponse = await fetchMyPinioSurveys({

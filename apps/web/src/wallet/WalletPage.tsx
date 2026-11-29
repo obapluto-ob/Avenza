@@ -276,7 +276,7 @@ export default function WalletPage() {
                 <Info size={13} />
                 <p>
                   Minimum withdrawal: <strong>1,000 pts</strong>. A 5% platform fee applies.
-                  Payments processed via M-Pesa within 1–3 business days after approval.
+                  Payments are reviewed and processed manually within 1–3 business days.
                 </p>
               </div>
 
