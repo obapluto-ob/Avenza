@@ -99,40 +99,43 @@ app.get('/api/health/database', async (_req, res) => {
 // RATE LIMITING
 // =========================================================
 
-// Registration: 5 attempts per 15 min per IP — prevents account farming.
+// Registration: each flow = 2 requests (options + verify).
+// 20 requests = 10 real attempts per 30 min per IP.
 const registerLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 5,
+  windowMs: 30 * 60 * 1000,
+  max: 20,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { success: false, message: 'Too many registration attempts. Please wait and try again.' }
+  message: { success: false, message: 'Too many registration attempts from this device. Please try again later.' }
 });
 
-// Login: 10 attempts per 5 min per IP — passkey ceremonies are fast.
+// Login: each flow = 2 requests (options + verify).
+// 30 requests = 15 real attempts per 15 min per IP.
 const loginLimiter = rateLimit({
-  windowMs: 5 * 60 * 1000,
-  max: 10,
+  windowMs: 15 * 60 * 1000,
+  max: 30,
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, message: 'Too many sign-in attempts. Please wait a few minutes.' }
 });
 
-// Recovery: 5 attempts per 30 min — recovery codes are sensitive.
+// Recovery: sensitive but each flow = 2 requests.
+// 10 requests = 5 real attempts per 30 min per IP.
 const recoveryLimiter = rateLimit({
   windowMs: 30 * 60 * 1000,
-  max: 5,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, message: 'Too many recovery attempts. Please wait 30 minutes.' }
-});
-
-// General auth actions (add passkey, regen codes): 10 per 15 min.
-const authActionLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { success: false, message: 'Too many requests. Please wait and try again.' }
+  message: { success: false, message: 'Too many recovery attempts. Please wait before trying again.' }
+});
+
+// General auth actions (add passkey, regen codes, device link): 30 per 15 min.
+const authActionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many requests. Please wait a moment and try again.' }
 });
 
 // =========================================================
