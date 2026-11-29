@@ -28,6 +28,11 @@ const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
 // SECURITY MIDDLEWARE
 // =========================================================
 
+// Render (and Vercel) sit behind a reverse proxy — trust the first hop
+// so Express sees the real client IP from X-Forwarded-For.
+// Required for express-rate-limit to work correctly.
+app.set('trust proxy', 1);
+
 app.use(helmet());
 
 app.use(cors({
