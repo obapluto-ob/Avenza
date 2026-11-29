@@ -24,7 +24,10 @@ const NAV_ITEMS = [
   { to: '/profile',       label: 'Profile', icon: UserRound  },
 ];
 
-const ADMIN_NAV = { to: '/admin/offerwall', label: 'Admin', icon: ShieldCheck };
+const ADMIN_NAV_ITEMS = [
+  { to: '/admin/offerwall', label: 'Rewards',  icon: ShieldCheck },
+  { to: '/profile',         label: 'Profile',  icon: UserRound   },
+];
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -67,25 +70,16 @@ export default function AppShell({ children }: AppShellProps) {
         </Link>
 
         <div className="av-nav-links">
-          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+          {(user?.isAdmin ? ADMIN_NAV_ITEMS : NAV_ITEMS).map(({ to, label, icon: Icon }) => (
             <Link
               key={to}
               to={to}
-              className={`av-nav-link${pathname.startsWith(to) ? ' active' : ''}`}
+              className={`av-nav-link${user?.isAdmin ? ' av-nav-link-admin' : ''}${pathname.startsWith(to) ? ' active' : ''}`}
             >
               <Icon size={15} />
               {label}
             </Link>
           ))}
-          {user?.isAdmin && (
-            <Link
-              to={ADMIN_NAV.to}
-              className={`av-nav-link av-nav-link-admin${pathname.startsWith(ADMIN_NAV.to) ? ' active' : ''}`}
-            >
-              <ADMIN_NAV.icon size={15} />
-              {ADMIN_NAV.label}
-            </Link>
-          )}
         </div>
 
         <div className="av-nav-right">
@@ -116,25 +110,16 @@ export default function AppShell({ children }: AppShellProps) {
       {/* ── Mobile bottom nav ── */}
       <nav className="av-mobile-nav" aria-label="Mobile navigation">
         <div className="av-mobile-nav-inner">
-          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+          {(user?.isAdmin ? ADMIN_NAV_ITEMS : NAV_ITEMS).map(({ to, label, icon: Icon }) => (
             <Link
               key={to}
               to={to}
-              className={`av-mobile-nav-item${pathname.startsWith(to) ? ' active' : ''}`}
+              className={`av-mobile-nav-item${user?.isAdmin ? ' av-mobile-nav-item-admin' : ''}${pathname.startsWith(to) ? ' active' : ''}`}
             >
               <Icon size={20} />
               {label}
             </Link>
           ))}
-          {user?.isAdmin && (
-            <Link
-              to={ADMIN_NAV.to}
-              className={`av-mobile-nav-item av-mobile-nav-item-admin${pathname.startsWith(ADMIN_NAV.to) ? ' active' : ''}`}
-            >
-              <ADMIN_NAV.icon size={20} />
-              {ADMIN_NAV.label}
-            </Link>
-          )}
         </div>
       </nav>
     </div>

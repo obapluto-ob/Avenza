@@ -103,9 +103,11 @@ router.get('/events', async (_req, res) => {
 // DIRECT-CREDIT A SINGLE CLAIM (one-click admin approval)
 // POST /api/admin/offerwall/claims/:id/credit
 //
-// Creates a synthetic reconciliation, allocates the full
-// payout, confirms it — the DB trigger then auto-credits
-// the user's wallet immediately.
+// Correct sequence required by DB triggers:
+//   1. INSERT reconciliation as 'draft'
+//   2. INSERT allocation (only allowed on draft)
+//   3. UPDATE reconciliation draft→confirmed (triggers funding refresh)
+//   4. UPDATE claim funding_status=confirmed (triggers auto-credit)
 // =========================================================
 
 router.post('/claims/:id/credit', async (req, res) => {
@@ -152,44 +154,44 @@ router.post('/claims/:id/credit', async (req, res) => {
       res.status(409).json({ success: false, message: 'Claim is not in approved state.' });
       return;
     }
-
     if (claim.funding_status === 'confirmed') {
       await client.query('ROLLBACK');
       res.status(409).json({ success: false, message: 'Claim is already funded.' });
       return;
     }
-
     if (claim.wallet_status === 'credited') {
       await client.query('ROLLBACK');
       res.status(409).json({ success: false, message: 'Claim is already credited.' });
       return;
     }
 
-    // Create a confirmed reconciliation for this single claim.
     const reconRef = `admin-direct:${claimId}`;
-    const reconResult = await client.query(
-      `INSERT INTO public.offerwall_funding_reconciliations (
-         external_reference, total_amount, status,
-         received_at, confirmed_at, confirmed_by, notes
-       )
-       VALUES ($1, $2, 'confirmed', NOW(), NOW(), $3, 'Admin direct credit')
-       ON CONFLICT (external_reference) DO NOTHING
-       RETURNING id`,
-      [reconRef, claim.verified_payout_usd, actorId]
+
+    // Step 1: check if a reconciliation already exists for this claim
+    // (handles retry after partial failure).
+    let reconId: string;
+    const existingRecon = await client.query(
+      `SELECT id, status FROM public.offerwall_funding_reconciliations
+       WHERE external_reference = $1`,
+      [reconRef]
     );
 
-    let reconId: string;
-    if (reconResult.rows.length > 0) {
-      reconId = reconResult.rows[0].id;
+    if (existingRecon.rows.length > 0) {
+      reconId = existingRecon.rows[0].id;
     } else {
-      const existing = await client.query(
-        `SELECT id FROM public.offerwall_funding_reconciliations WHERE external_reference = $1`,
-        [reconRef]
+      // Step 1: INSERT as draft — triggers only allow draft on insert.
+      const reconResult = await client.query(
+        `INSERT INTO public.offerwall_funding_reconciliations (
+           external_reference, total_amount, notes
+         )
+         VALUES ($1, $2, 'Admin direct credit')
+         RETURNING id`,
+        [reconRef, claim.verified_payout_usd]
       );
-      reconId = existing.rows[0].id;
+      reconId = reconResult.rows[0].id;
     }
 
-    // Allocate the full payout.
+    // Step 2: INSERT allocation (only works on draft reconciliation).
     await client.query(
       `INSERT INTO public.offerwall_funding_allocations (
          reconciliation_id, reward_claim_id, allocated_amount_usd
@@ -199,25 +201,39 @@ router.post('/claims/:id/credit', async (req, res) => {
       [reconId, claimId, claim.verified_payout_usd]
     );
 
-    // Directly set funding_status=confirmed + funds_received_at.
-    // The offerwall_reward_claim_auto_credit trigger fires here
-    // and inserts the wallet_transaction + sets wallet_status=credited.
+    // Step 3: UPDATE reconciliation draft→confirmed.
+    // This fires offerwall_reconciliation_confirmation_funding trigger
+    // which calls refresh_offerwall_funding_status() on the claim.
+    await client.query(
+      `UPDATE public.offerwall_funding_reconciliations
+       SET status       = 'confirmed',
+           received_at  = NOW(),
+           confirmed_at = NOW(),
+           confirmed_by = $2,
+           updated_at   = NOW()
+       WHERE id = $1
+         AND status = 'draft'`,
+      [reconId, actorId]
+    );
+
+    // Step 4: refresh_offerwall_funding_status() may have already set
+    // funding_status=confirmed on the claim via the trigger chain.
+    // Force it explicitly in case the trigger didn't fire (e.g. retry).
     await client.query(
       `UPDATE public.offerwall_reward_claims
-       SET funding_status = 'confirmed',
-           funds_received_at = NOW(),
-           updated_at = NOW()
+       SET funding_status    = 'confirmed',
+           funds_received_at = COALESCE(funds_received_at, NOW()),
+           updated_at        = NOW()
        WHERE id = $1
          AND funding_status <> 'confirmed'`,
       [claimId]
     );
+    // The offerwall_reward_claim_auto_credit AFTER UPDATE trigger fires here
+    // and inserts the wallet_transaction + sets wallet_status='credited'.
 
     await client.query('COMMIT');
 
-    res.json({
-      success: true,
-      message: 'Claim credited to user wallet.'
-    });
+    res.json({ success: true, message: 'Claim credited to user wallet.' });
   } catch (error) {
     try { await client.query('ROLLBACK'); } catch { /* ignore */ }
     console.error('Offerwall direct credit error:', error);
