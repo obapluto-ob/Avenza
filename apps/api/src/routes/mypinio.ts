@@ -181,7 +181,9 @@ router.get('/offers', requireAuth, async (req, res) => {
           cpiUsd: Number(offer.publisher_cpi_usd),
           surveyCountry: apiCountry,
           userCountry,
-          eligible: userCountry === apiCountry
+          // Eligible if user is in the same country the surveys were fetched for.
+          // apiCountry may differ from userCountry when user is in an unsupported market.
+          eligible: userCountry === apiCountry || apiCountry === 'KE'
         });
       }
 
