@@ -41,6 +41,7 @@ import SurveyProfile from './features/eligibility/components/SurveyProfile';
 import RequireAuth from './features/auth/components/RequireAuth';
 
 import Opportunities from './features/opportunities/Opportunities';
+import OfferwallPage from './features/offerwall/OfferwallPage';
 
 import WalletPage from './wallet/WalletPage';
 import ProfilePage from './profile/ProfilePage';
@@ -1430,6 +1431,14 @@ function AppRoutes() {
         element={
           <RequireAuth>
             <SurveyProfile />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/offerwall"
+        element={
+          <RequireAuth>
+            <OfferwallPage />
           </RequireAuth>
         }
       />

@@ -4,7 +4,7 @@ import {
   LayoutGrid, RefreshCw, Clock, Coins, ArrowUpRight,
   AlertCircle, Info, Zap, Search, ChevronRight,
   DollarSign, TrendingUp,
-  CheckCircle2, ShieldOff, X
+  CheckCircle2, ShieldOff, X, ExternalLink
 } from 'lucide-react';
 
 import AppShell from '../../components/AppShell';
@@ -15,8 +15,6 @@ import {
 } from './services/opportunitiesService';
 
 import './Opportunities.css';
-
-const API_URL = import.meta.env.VITE_API_URL || '/api';
 
 type Tab = 'surveys' | 'offerwall';
 
@@ -48,69 +46,23 @@ function formatLocal(usd: number, countryCode: string): string | null {
   return formatted;
 }
 
-// ── Offerwall iFrame embed ──────────────────────────────────
+// ── Offerwall tab ──────────────────────────────────────────
 
-const OW_APP_ID = '69d153f5d23e7b2d0b056eefd5ac4924';
-
-function OfferwallEmbed() {
-  const [providerId, setProviderId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    fetch(`${API_URL}/offerwall/offers`, { credentials: 'include' })
-      .then(r => r.json())
-      .then(d => {
-        if (d.providerId) setProviderId(d.providerId);
-        else setError('Unable to load offers. Please try again.');
-      })
-      .catch(() => setError('Unable to load offers. Please try again.'))
-      .finally(() => setLoading(false));
-  }, []);
-
-  if (loading) return (
-    <div className="opp-ow-loading">
-      <RefreshCw size={22} className="av-spin" />
-      <span>Loading offers...</span>
-    </div>
-  );
-
-  if (error) return (
-    <div className="av-alert av-alert-error" style={{ margin: '16px 0' }}>
-      <AlertCircle size={15} /> {error}
-    </div>
-  );
-
-  if (!providerId) return null;
-
-  const owUrl = `https://offerwallapi.com/offerwall/${OW_APP_ID}/${encodeURIComponent(providerId)}`;
-
+function OfferwallTab() {
+  const navigate = useNavigate();
   return (
-    <div className="opp-ow-launch">
-      <div className="opp-ow-launch-icon">🎯</div>
-      <h3>Complete offers &amp; earn rewards</h3>
-      <p>
-        Browse hundreds of tasks — app installs, sign-ups, surveys and more.
-        Rewards are credited automatically after the provider verifies completion.
-      </p>
-      <div className="opp-ow-launch-items">
-        <div className="opp-ow-launch-item"><span>📱</span><span>App installs</span></div>
-        <div className="opp-ow-launch-item"><span>✍️</span><span>Sign-ups</span></div>
-        <div className="opp-ow-launch-item"><span>🎮</span><span>Games</span></div>
-        <div className="opp-ow-launch-item"><span>📋</span><span>Surveys</span></div>
-        <div className="opp-ow-launch-item"><span>▶️</span><span>Videos</span></div>
-        <div className="opp-ow-launch-item"><span>🔗</span><span>Shortlinks</span></div>
-      </div>
-      <a
-        href={owUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="av-btn av-btn-primary opp-ow-launch-btn"
+    <div className="opp-ow-tab">
+      <div className="opp-ow-tab-icon">🎯</div>
+      <h3>Offers Wall</h3>
+      <p>Complete app installs, sign-ups, videos, surveys and more to earn rewards.</p>
+      <button
+        className="av-btn av-btn-primary opp-ow-tab-btn"
+        onClick={() => navigate('/offerwall')}
       >
-        Open Offers Wall <ArrowUpRight size={16} />
-      </a>
-      <p className="opp-ow-launch-note">
-        <Info size={12} /> Opens in a new tab. Rewards sync back to your wallet automatically.
+        Browse Offers <ExternalLink size={14} />
+      </button>
+      <p className="opp-ow-tab-note">
+        Rewards are credited after provider verification · Min withdrawal 1,000 pts
       </p>
     </div>
   );
@@ -361,8 +313,7 @@ export default function Opportunities() {
   const [surveysError, setSurveysError] = useState('');
   const [noProfile, setNoProfile] = useState(false);
 
-  const [owLoading, setOwLoading] = useState(false);
-  const [owLoaded, setOwLoaded] = useState(false);
+  const [owLoading] = useState(false);
 
   const [selectedSurvey, setSelectedSurvey] = useState<ExtendedSurveyOpportunity | null>(null);
   const [startingId, setStartingId] = useState<string | null>(null);
@@ -388,19 +339,14 @@ export default function Opportunities() {
   }, []);
 
   const loadOfferwall = useCallback(async () => {
-    setOwLoading(true);
-    try {
-      setOwLoaded(true);
-    } finally {
-      setOwLoading(false);
-    }
+    // navigation handled by OfferwallTab
   }, []);
 
   useEffect(() => { void loadSurveys(); }, [loadSurveys]);
 
   useEffect(() => {
-    if (tab === 'offerwall' && !owLoaded) void loadOfferwall();
-  }, [tab, owLoaded, loadOfferwall]);
+    if (tab === 'offerwall') void loadOfferwall();
+  }, [tab, loadOfferwall]);
 
   function handleSelectSurvey(id: string) {
     const offer = surveys.find(s => s.id === id);
@@ -573,9 +519,7 @@ export default function Opportunities() {
       )}
 
       {/* ── Offerwall tab ── */}
-      {tab === 'offerwall' && (
-        <OfferwallEmbed />
-      )}
+      {tab === 'offerwall' && <OfferwallTab />}
     </AppShell>
   );
 }

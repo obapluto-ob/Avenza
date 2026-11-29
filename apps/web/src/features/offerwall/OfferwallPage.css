@@ -1,0 +1,220 @@
+@import '../../styles/design-system.css';
+
+.ow-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 600px;
+}
+
+/* Back button */
+.ow-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-text-2);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition: color var(--t-fast);
+  width: fit-content;
+}
+.ow-back:hover { color: var(--c-text); }
+
+/* Header */
+.ow-header h1 {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  margin: 4px 0 6px;
+}
+.ow-header p {
+  font-size: 13px;
+  color: var(--c-text-2);
+  margin: 0;
+}
+
+/* Steps */
+.ow-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-xl);
+}
+
+.ow-step {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.ow-step-num {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-full);
+  background: var(--c-brand-subtle);
+  border: 1px solid rgba(16,185,129,0.2);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--c-brand);
+  font-family: var(--font-mono);
+}
+
+.ow-step strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-text);
+  margin-bottom: 2px;
+}
+
+.ow-step p {
+  font-size: 12px;
+  color: var(--c-text-2);
+  line-height: 1.5;
+  margin: 0;
+}
+
+/* Payout notice */
+.ow-payout-notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  background: rgba(16,185,129,0.05);
+  border: 1px solid rgba(16,185,129,0.15);
+  border-radius: var(--r-lg);
+  font-size: 12px;
+  color: var(--c-text-2);
+  line-height: 1.6;
+}
+
+.ow-payout-notice svg { flex-shrink: 0; margin-top: 2px; color: var(--c-brand); }
+
+.ow-payout-notice strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-text);
+  margin-bottom: 4px;
+}
+
+.ow-payout-notice p { margin: 0; }
+
+.ow-payout-notice em {
+  font-style: normal;
+  color: #fcd34d;
+  font-weight: 600;
+}
+
+/* Status legend */
+.ow-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+}
+
+.ow-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--c-text-2);
+}
+
+.ow-legend-item strong { color: var(--c-text); }
+
+.ow-icon-pending { color: #fcd34d; }
+.ow-icon-credited { color: var(--c-brand); }
+
+/* Loading */
+.ow-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 20px;
+  color: var(--c-text-2);
+  font-size: 14px;
+}
+
+/* Launch card */
+.ow-launch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 24px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-xl);
+  text-align: center;
+}
+
+.ow-launch-types {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  width: 100%;
+}
+
+.ow-launch-type {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 6px;
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--c-text-2);
+}
+
+.ow-launch-type span:first-child { font-size: 20px; line-height: 1; }
+
+.ow-launch-btn {
+  width: 100%;
+  max-width: 260px;
+  min-height: 48px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.ow-launch-hint {
+  font-size: 11px;
+  color: var(--c-text-3);
+  margin: 0;
+  line-height: 1.5;
+}
+
+/* Min withdrawal notice */
+.ow-min-notice {
+  padding: 12px 16px;
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+  font-size: 12px;
+  color: var(--c-text-2);
+  text-align: center;
+}
+
+.ow-min-notice strong { color: var(--c-text); }
+
+@media (max-width: 480px) {
+  .ow-launch-types { grid-template-columns: repeat(3, 1fr); }
+}

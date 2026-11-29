@@ -63,22 +63,31 @@ router.get('/summary', async (_req, res) => {
       [userId]
     );
 
-    // Pending = approved claims not yet credited to wallet.
+    // Pending = approved survey claims not yet credited + approved offerwall claims not yet credited.
     const pendingResult = await pool.query(
-      `SELECT COALESCE(SUM(user_reward_amount), 0) AS pending_rewards,
-              MAX(reward_unit_name) AS unit
-       FROM public.survey_reward_claims
-       WHERE user_id = $1
-         AND provider_status = 'approved'
-         AND wallet_status = 'pending'`,
+      `SELECT
+         COALESCE(
+           (SELECT SUM(user_reward_amount)
+            FROM public.survey_reward_claims
+            WHERE user_id = $1
+              AND provider_status = 'approved'
+              AND wallet_status = 'pending'),
+           0
+         ) +
+         COALESCE(
+           (SELECT SUM(currency_amount)
+            FROM public.offerwall_reward_claims
+            WHERE user_id = $1
+              AND provider_status = 'approved'
+              AND wallet_status = 'pending'),
+           0
+         ) AS pending_rewards`,
       [userId]
     );
 
     const row = balanceResult.rows[0];
     const pendingRow = pendingResult.rows[0];
-
-    // Default unit to 'pts' when user has no transactions yet.
-    const unit = row.unit ?? pendingRow.unit ?? 'pts';
+    const unit = row.unit ?? 'pts';
 
     res.status(200).json({
       success: true,
@@ -88,11 +97,10 @@ router.get('/summary', async (_req, res) => {
         totalEarned: Number(row.total_earned),
         totalWithdrawn: Number(row.total_withdrawn),
         pendingRewards: Number(pendingRow.pending_rewards),
-        // Fee structure shown to user
         fees: {
-          withdrawalFeePercent: 5,       // 5% platform fee on withdrawal
-          minWithdrawalPts: 1000,        // minimum points to withdraw
-          note: 'A 5% platform fee applies to all withdrawals. Payments via M-Pesa or crypto.'
+          withdrawalFeePercent: 5,
+          minWithdrawalPts: 1000,
+          note: 'A 5% platform fee applies to all withdrawals. Minimum 1,000 pts. Payments via M-Pesa.'
         }
       }
     });
@@ -176,11 +184,12 @@ router.post('/withdraw', async (_req, res) => {
 
     const balance = Number(balanceResult.rows[0].balance);
     const unit = balanceResult.rows[0].unit ?? 'pts';
+    const MIN_WITHDRAWAL = 1000;
 
-    if (balance <= 0) {
+    if (balance < MIN_WITHDRAWAL) {
       res.status(400).json({
         success: false,
-        message: 'Your balance is zero. Complete surveys or offers to earn rewards first.'
+        message: `Minimum withdrawal is ${MIN_WITHDRAWAL.toLocaleString()} ${unit}. Your balance is ${balance.toLocaleString()} ${unit}.`
       });
       return;
     }

@@ -274,8 +274,18 @@ export default function WalletPage() {
 
               <div className="wlt-modal-info">
                 <Info size={13} />
-                <p>Withdrawals are reviewed manually. You'll be contacted with payout details once your request is approved. Minimum balance required.</p>
+                <p>
+                  Minimum withdrawal: <strong>1,000 pts</strong>. A 5% platform fee applies.
+                  Payments processed via M-Pesa within 1–3 business days after approval.
+                </p>
               </div>
+
+              {summary.balance < 1000 && (
+                <div className="av-alert av-alert-error" style={{ marginTop: 0 }}>
+                  <AlertCircle size={15} />
+                  You need at least 1,000 pts to withdraw. Current balance: {summary.balance.toLocaleString()} pts.
+                </div>
+              )}
 
               {withdrawSuccess && (
                 <div className="av-alert av-alert-success">
@@ -292,7 +302,7 @@ export default function WalletPage() {
                 <button className="av-btn av-btn-secondary" onClick={() => setShowWithdraw(false)} disabled={withdrawing}>
                   Cancel
                 </button>
-                <button className="av-btn av-btn-primary" onClick={requestWithdrawal} disabled={withdrawing}>
+                <button className="av-btn av-btn-primary" onClick={requestWithdrawal} disabled={withdrawing || summary.balance < 1000}>
                   {withdrawing ? (
                     <><RefreshCw size={14} className="av-spin" /> Submitting...</>
                   ) : (
