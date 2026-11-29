@@ -195,6 +195,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 }
 
 .av-nav-avatar {
+  position: relative;
   width: 34px;
   height: 34px;
   display: grid;
@@ -206,6 +207,32 @@ button, a { -webkit-tap-highlight-color: transparent; }
   font-weight: 700;
   flex-shrink: 0;
 }
+
+.av-nav-avatar-crown {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  font-size: 13px;
+  line-height: 1;
+  filter: drop-shadow(0 1px 3px rgba(0,0,0,0.6));
+  pointer-events: none;
+}
+
+/* Admin nav link — subtle gold tint */
+.av-nav-link-admin {
+  color: #f59e0b !important;
+}
+.av-nav-link-admin:hover {
+  background: rgba(245,158,11,0.08) !important;
+  color: #fbbf24 !important;
+}
+.av-nav-link-admin.active {
+  background: rgba(245,158,11,0.1) !important;
+  color: #fbbf24 !important;
+}
+
+.av-mobile-nav-item-admin { color: #f59e0b !important; }
+.av-mobile-nav-item-admin.active { color: #fbbf24 !important; }
 
 /* Mobile nav toggle */
 .av-nav-toggle {

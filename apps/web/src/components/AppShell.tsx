@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { LayoutGrid, Wallet, UserRound, Coins } from 'lucide-react';
+import { LayoutGrid, Wallet, UserRound, Coins, ShieldCheck } from 'lucide-react';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -10,6 +10,7 @@ interface UserMeta {
   username: string;
   displayName: string;
   hasSurveyProfile: boolean;
+  isAdmin: boolean;
 }
 
 interface WalletMeta {
@@ -22,6 +23,8 @@ const NAV_ITEMS = [
   { to: '/wallet',        label: 'Wallet',  icon: Wallet     },
   { to: '/profile',       label: 'Profile', icon: UserRound  },
 ];
+
+const ADMIN_NAV = { to: '/admin/offerwall', label: 'Admin', icon: ShieldCheck };
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -74,6 +77,15 @@ export default function AppShell({ children }: AppShellProps) {
               {label}
             </Link>
           ))}
+          {user?.isAdmin && (
+            <Link
+              to={ADMIN_NAV.to}
+              className={`av-nav-link av-nav-link-admin${pathname.startsWith(ADMIN_NAV.to) ? ' active' : ''}`}
+            >
+              <ADMIN_NAV.icon size={15} />
+              {ADMIN_NAV.label}
+            </Link>
+          )}
         </div>
 
         <div className="av-nav-right">
@@ -89,6 +101,9 @@ export default function AppShell({ children }: AppShellProps) {
               ? <img src={avatarUrl} alt={initial} style={{ width: '100%', height: '100%', borderRadius: 'inherit', objectFit: 'cover' }} />
               : initial
             }
+            {user?.isAdmin && (
+              <span className="av-nav-avatar-crown" title="Administrator">👑</span>
+            )}
           </Link>
         </div>
       </nav>
@@ -111,6 +126,15 @@ export default function AppShell({ children }: AppShellProps) {
               {label}
             </Link>
           ))}
+          {user?.isAdmin && (
+            <Link
+              to={ADMIN_NAV.to}
+              className={`av-mobile-nav-item av-mobile-nav-item-admin${pathname.startsWith(ADMIN_NAV.to) ? ' active' : ''}`}
+            >
+              <ADMIN_NAV.icon size={20} />
+              {ADMIN_NAV.label}
+            </Link>
+          )}
         </div>
       </nav>
     </div>
