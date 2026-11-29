@@ -5,7 +5,7 @@ import {
 } from '@simplewebauthn/browser';
 import {
   UserRound, ShieldCheck, LogOut, ChevronRight,
-  FileText, HelpCircle, Mail,
+  FileText, Mail, X,
   CheckCircle2, LoaderCircle, Key, Coins,
   AlertTriangle, RefreshCw, PlusCircle, Fingerprint, Download
 } from 'lucide-react';
@@ -24,6 +24,76 @@ interface UserProfile {
   hasSurveyProfile: boolean;
 }
 
+function TermsContent() {
+  return (
+    <div className="prf-legal-text">
+      <p className="prf-legal-updated">Last updated: January 2026</p>
+
+      <h3>1. Acceptance of Terms</h3>
+      <p>By creating an account and using Avenza, you agree to these Terms of Service. If you do not agree, do not use the platform.</p>
+
+      <h3>2. Eligibility</h3>
+      <p>You must be at least 18 years old to use Avenza. By registering, you confirm that you meet this requirement and that the information you provide is accurate.</p>
+
+      <h3>3. Account Security</h3>
+      <p>Your account is secured with a passkey tied to your device. You are responsible for keeping your recovery codes safe. Avenza will never ask for your recovery codes. Do not share them with anyone.</p>
+
+      <h3>4. Earning Rewards</h3>
+      <p>Rewards are earned by completing surveys and offers from third-party providers. Avenza does not guarantee the availability of any specific survey or offer. Rewards are credited only after verification by the relevant provider. Avenza reserves the right to withhold or reverse rewards obtained through fraudulent activity.</p>
+
+      <h3>5. Prohibited Conduct</h3>
+      <p>You must not use VPNs, proxies, or other tools to misrepresent your location. You must not create multiple accounts. You must not attempt to manipulate, reverse-engineer, or exploit the platform. Violations may result in permanent account suspension and forfeiture of any pending rewards.</p>
+
+      <h3>6. Withdrawals</h3>
+      <p>Withdrawal requests are subject to a minimum balance threshold and a processing period. Avenza reserves the right to delay or decline withdrawals pending fraud review.</p>
+
+      <h3>7. Termination</h3>
+      <p>Avenza may suspend or terminate your account at any time for violations of these terms. You may close your account by contacting support.</p>
+
+      <h3>8. Limitation of Liability</h3>
+      <p>Avenza is provided "as is". We are not liable for any indirect, incidental, or consequential damages arising from your use of the platform.</p>
+
+      <h3>9. Changes to Terms</h3>
+      <p>We may update these terms at any time. Continued use of Avenza after changes constitutes acceptance of the updated terms.</p>
+
+      <h3>10. Contact</h3>
+      <p>For questions about these terms, contact us at support@earngrid.app.</p>
+    </div>
+  );
+}
+
+function PrivacyContent() {
+  return (
+    <div className="prf-legal-text">
+      <p className="prf-legal-updated">Last updated: January 2026</p>
+
+      <h3>1. What We Collect</h3>
+      <p>We collect the information you provide during registration (username, display name), your device passkey credential (public key only — your private key never leaves your device), your IP address and user agent for security logging, and your survey profile responses used to match you with relevant opportunities.</p>
+
+      <h3>2. How We Use Your Data</h3>
+      <p>We use your data to operate your account, match you with survey and offer opportunities, process reward credits and withdrawals, detect and prevent fraud, and communicate with you about your account.</p>
+
+      <h3>3. Third-Party Providers</h3>
+      <p>When you participate in surveys or offers, your anonymised identifier and IP address are shared with the relevant provider (e.g. MyPinio, OfferwallApi) to track completions and process rewards. These providers have their own privacy policies.</p>
+
+      <h3>4. Data Retention</h3>
+      <p>We retain your account data for as long as your account is active. Security event logs are retained for up to 12 months. You may request deletion of your account by contacting support.</p>
+
+      <h3>5. Cookies</h3>
+      <p>We use a single session cookie (avenza_session) to keep you signed in. This cookie is strictly necessary and cannot be disabled. We also use a device cookie (avenza_device) to prevent duplicate account creation. You can manage optional analytics cookies via Cookie Preferences in this profile.</p>
+
+      <h3>6. Your Rights</h3>
+      <p>You have the right to access, correct, or delete your personal data. To exercise these rights, contact us at support@earngrid.app.</p>
+
+      <h3>7. Security</h3>
+      <p>All data is transmitted over HTTPS. Session tokens and recovery codes are stored as cryptographic hashes — we cannot recover them in plain text. Your passkey private key is managed entirely by your device and never transmitted to our servers.</p>
+
+      <h3>8. Contact</h3>
+      <p>For privacy enquiries, contact us at support@earngrid.app.</p>
+    </div>
+  );
+}
+
 export default function ProfilePage() {
   const navigate = useNavigate();
   const { openSettings: openCookieSettings } = useCookieSettings();
@@ -32,6 +102,7 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null);
 
   // Recovery codes
   const [codesRemaining, setCodesRemaining] = useState<number | null>(null);
@@ -446,20 +517,11 @@ export default function ProfilePage() {
         <section className="prf-section">
           <h2 className="prf-section-title">Support</h2>
           <div className="prf-list av-card">
-            <a href="mailto:support@avenza.app" className="prf-item" target="_blank" rel="noopener noreferrer">
+            <a href="mailto:support@earngrid.app" className="prf-item">
               <div className="prf-item-icon prf-icon-blue"><Mail size={16} /></div>
               <div className="prf-item-body">
                 <span className="prf-item-label">Contact support</span>
-                <span className="prf-item-sub">support@avenza.app</span>
-              </div>
-              <ChevronRight size={16} className="prf-item-arrow" />
-            </a>
-            <div className="prf-divider" />
-            <a href="https://avenza.app/help" className="prf-item" target="_blank" rel="noopener noreferrer">
-              <div className="prf-item-icon prf-icon-blue"><HelpCircle size={16} /></div>
-              <div className="prf-item-body">
-                <span className="prf-item-label">Help centre</span>
-                <span className="prf-item-sub">FAQs and guides</span>
+                <span className="prf-item-sub">support@earngrid.app</span>
               </div>
               <ChevronRight size={16} className="prf-item-arrow" />
             </a>
@@ -479,19 +541,36 @@ export default function ProfilePage() {
               <ChevronRight size={16} className="prf-item-arrow" />
             </button>
             <div className="prf-divider" />
-            <a href="https://avenza.app/terms" className="prf-item" target="_blank" rel="noopener noreferrer">
+            <button className="prf-item prf-item-action" onClick={() => setLegalModal('terms')}>
               <div className="prf-item-icon prf-icon-muted"><FileText size={16} /></div>
               <div className="prf-item-body"><span className="prf-item-label">Terms of service</span></div>
               <ChevronRight size={16} className="prf-item-arrow" />
-            </a>
+            </button>
             <div className="prf-divider" />
-            <a href="https://avenza.app/privacy" className="prf-item" target="_blank" rel="noopener noreferrer">
+            <button className="prf-item prf-item-action" onClick={() => setLegalModal('privacy')}>
               <div className="prf-item-icon prf-icon-muted"><ShieldCheck size={16} /></div>
               <div className="prf-item-body"><span className="prf-item-label">Privacy policy</span></div>
               <ChevronRight size={16} className="prf-item-arrow" />
-            </a>
+            </button>
           </div>
         </section>
+
+        {/* Legal modals */}
+        {legalModal && (
+          <div className="prf-legal-overlay" role="dialog" aria-modal="true">
+            <div className="prf-legal-sheet">
+              <div className="prf-legal-header">
+                <h2>{legalModal === 'terms' ? 'Terms of Service' : 'Privacy Policy'}</h2>
+                <button className="prf-legal-close" onClick={() => setLegalModal(null)} aria-label="Close">
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="prf-legal-body">
+                {legalModal === 'terms' ? <TermsContent /> : <PrivacyContent />}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Sign out */}
         <section className="prf-section">

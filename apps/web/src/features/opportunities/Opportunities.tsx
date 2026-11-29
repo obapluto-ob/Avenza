@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   LayoutGrid, RefreshCw, Clock, Coins, ArrowUpRight,
   AlertCircle, Info, Zap, Search, ChevronRight, ExternalLink,
-  Globe, DollarSign, TrendingUp, Lock
+  Globe, DollarSign, TrendingUp, Lock, Filter
 } from 'lucide-react';
 
 import AppShell from '../../components/AppShell';
@@ -479,6 +479,7 @@ export default function Opportunities() {
   const [owLoading, setOwLoading] = useState(false);
   const [owError, setOwError] = useState('');
   const [owLoaded, setOwLoaded] = useState(false);
+  const [owFilter, setOwFilter] = useState<string>('all');
 
   const [selectedSurvey, setSelectedSurvey] = useState<ExtendedSurveyOpportunity | null>(null);
   const [startingId, setStartingId] = useState<string | null>(null);
@@ -546,6 +547,10 @@ export default function Opportunities() {
   const isRefreshing = tab === 'surveys' ? surveysLoading : owLoading;
   const eligibleCount = surveys.filter(s => s.eligible !== false).length;
   const ineligibleCount = surveys.length - eligibleCount;
+
+  // Offerwall filter
+  const owTypes = ['all', ...Array.from(new Set(owOffers.map(o => o.type)))];
+  const owFiltered = owFilter === 'all' ? owOffers : owOffers.filter(o => o.type === owFilter);
 
   return (
     <AppShell>
@@ -669,12 +674,48 @@ export default function Opportunities() {
             </div>
           ) : (
             <>
+              {/* How it works */}
+              <div className="opp-ow-explainer">
+                <div className="opp-ow-explainer-item">
+                  <span className="opp-ow-explainer-icon">👁</span>
+                  <div><strong>PTC</strong><p>View an ad for a set time and earn points.</p></div>
+                </div>
+                <div className="opp-ow-explainer-item">
+                  <span className="opp-ow-explainer-icon">🎬</span>
+                  <div><strong>Video</strong><p>Watch a short video to completion.</p></div>
+                </div>
+                <div className="opp-ow-explainer-item">
+                  <span className="opp-ow-explainer-icon">🔗</span>
+                  <div><strong>Shortlink</strong><p>Visit a link, wait briefly, earn points.</p></div>
+                </div>
+                <div className="opp-ow-explainer-item">
+                  <span className="opp-ow-explainer-icon">📋</span>
+                  <div><strong>Task / Offer</strong><p>Complete an action like signing up or installing an app.</p></div>
+                </div>
+              </div>
+
+              {/* Type filter */}
+              {owTypes.length > 2 && (
+                <div className="opp-ow-filter">
+                  <Filter size={12} />
+                  {owTypes.map(t => (
+                    <button
+                      key={t}
+                      className={`opp-ow-filter-btn${owFilter === t ? ' active' : ''}`}
+                      onClick={() => setOwFilter(t)}
+                    >
+                      {t === 'all' ? `All (${owOffers.length})` : `${TYPE_LABELS[t] ?? t} (${owOffers.filter(o => o.type === t).length})`}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div className="opp-info-bar">
                 <Info size={13} />
-                <span>{owOffers.length} offer{owOffers.length !== 1 ? 's' : ''} available · Rewards credited after completion is verified</span>
+                <span>{owFiltered.length} offer{owFiltered.length !== 1 ? 's' : ''}{owFilter !== 'all' ? ` · ${TYPE_LABELS[owFilter] ?? owFilter} only` : ''} · Rewards credited after completion is verified</span>
               </div>
               <div className="opp-grid">
-                {owOffers.map(offer => (
+                {owFiltered.map(offer => (
                   <OfferwallCard key={`${offer.type}-${offer.id}`} offer={offer} />
                 ))}
               </div>

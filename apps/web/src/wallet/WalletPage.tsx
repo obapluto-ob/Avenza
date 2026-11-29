@@ -206,7 +206,7 @@ export default function WalletPage() {
                 )}
                 <div className="wlt-withdraw-info">
                   <Info size={13} />
-                  <span>Withdrawals are processed via M-Pesa. Minimum balance required. Processing takes 1–3 business days.</span>
+                  <span>Withdrawals are reviewed and processed manually. A minimum balance is required. You will be contacted once your request is approved.</span>
                 </div>
                 <button
                   className="av-btn av-btn-primary wlt-withdraw-btn"

@@ -50,6 +50,9 @@ export default function AppShell({ children }: AppShellProps) {
   }, [pathname]); // re-fetch on route change so balance stays fresh
 
   const initial = (user?.displayName ?? user?.username ?? 'A').charAt(0).toUpperCase();
+  const avatarUrl = user
+    ? `https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(user.username)}&backgroundColor=0d1220&radius=50`
+    : null;
 
   return (
     <div className="av-shell">
@@ -82,7 +85,10 @@ export default function AppShell({ children }: AppShellProps) {
           )}
 
           <Link to="/profile" className="av-nav-avatar" aria-label="Profile">
-            {initial}
+            {avatarUrl
+              ? <img src={avatarUrl} alt={initial} style={{ width: '100%', height: '100%', borderRadius: 'inherit', objectFit: 'cover' }} />
+              : initial
+            }
           </Link>
         </div>
       </nav>

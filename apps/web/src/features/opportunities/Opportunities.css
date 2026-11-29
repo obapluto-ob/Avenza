@@ -618,3 +618,84 @@
   color: #2dd4bf;
   border-color: rgba(20,184,166,0.2);
 }
+
+/* ── Offerwall explainer ── */
+.opp-ow-explainer {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.opp-ow-explainer-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+}
+
+.opp-ow-explainer-icon {
+  font-size: 18px;
+  flex-shrink: 0;
+  line-height: 1;
+  margin-top: 1px;
+}
+
+.opp-ow-explainer-item strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--c-text);
+  margin-bottom: 2px;
+}
+
+.opp-ow-explainer-item p {
+  font-size: 11px;
+  color: var(--c-text-3);
+  line-height: 1.5;
+  margin: 0;
+}
+
+/* ── Offerwall type filter ── */
+.opp-ow-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  color: var(--c-text-3);
+}
+
+.opp-ow-filter svg { flex-shrink: 0; }
+
+.opp-ow-filter-btn {
+  padding: 5px 12px;
+  border-radius: var(--r-full);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--c-text-2);
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  transition: all var(--t-fast);
+  cursor: pointer;
+}
+
+.opp-ow-filter-btn:hover {
+  border-color: rgba(255,255,255,0.15);
+  color: var(--c-text);
+}
+
+.opp-ow-filter-btn.active {
+  background: var(--c-brand-subtle);
+  border-color: rgba(16,185,129,0.3);
+  color: var(--c-brand);
+}
+
+@media (max-width: 480px) {
+  .opp-ow-explainer {
+    grid-template-columns: 1fr 1fr;
+  }
+}
