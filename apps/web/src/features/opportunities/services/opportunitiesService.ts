@@ -35,6 +35,14 @@ export async function getSurveyOpportunities(): Promise<SurveyOpportunity[]> {
 
   const data: OffersResponse = await response.json();
 
+  if (response.status === 403) {
+    // Survey profile not set up yet
+    throw Object.assign(
+      new Error(data.message || 'Complete your survey profile first.'),
+      { code: 'NO_PROFILE' }
+    );
+  }
+
   if (!response.ok || !data.success) {
     throw new Error(data.message || 'Unable to load opportunities.');
   }

@@ -83,16 +83,35 @@ function OfferwallEmbed() {
 
   if (!providerId) return null;
 
-  const iframeSrc = `https://offerwallapi.com/offerwall/${OW_APP_ID}/${encodeURIComponent(providerId)}`;
+  const owUrl = `https://offerwallapi.com/offerwall/${OW_APP_ID}/${encodeURIComponent(providerId)}`;
 
   return (
-    <div className="opp-ow-frame-outer">
-      <iframe
-        src={iframeSrc}
-        className="opp-ow-frame"
-        allow="clipboard-write"
-        title="Avenza Offers"
-      />
+    <div className="opp-ow-launch">
+      <div className="opp-ow-launch-icon">🎯</div>
+      <h3>Complete offers &amp; earn rewards</h3>
+      <p>
+        Browse hundreds of tasks — app installs, sign-ups, surveys and more.
+        Rewards are credited automatically after the provider verifies completion.
+      </p>
+      <div className="opp-ow-launch-items">
+        <div className="opp-ow-launch-item"><span>📱</span><span>App installs</span></div>
+        <div className="opp-ow-launch-item"><span>✍️</span><span>Sign-ups</span></div>
+        <div className="opp-ow-launch-item"><span>🎮</span><span>Games</span></div>
+        <div className="opp-ow-launch-item"><span>📋</span><span>Surveys</span></div>
+        <div className="opp-ow-launch-item"><span>▶️</span><span>Videos</span></div>
+        <div className="opp-ow-launch-item"><span>🔗</span><span>Shortlinks</span></div>
+      </div>
+      <a
+        href={owUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="av-btn av-btn-primary opp-ow-launch-btn"
+      >
+        Open Offers Wall <ArrowUpRight size={16} />
+      </a>
+      <p className="opp-ow-launch-note">
+        <Info size={12} /> Opens in a new tab. Rewards sync back to your wallet automatically.
+      </p>
     </div>
   );
 }
@@ -340,6 +359,7 @@ export default function Opportunities() {
   const [surveys, setSurveys] = useState<ExtendedSurveyOpportunity[]>([]);
   const [surveysLoading, setSurveysLoading] = useState(true);
   const [surveysError, setSurveysError] = useState('');
+  const [noProfile, setNoProfile] = useState(false);
 
   const [owLoading, setOwLoading] = useState(false);
   const [owLoaded, setOwLoaded] = useState(false);
@@ -351,11 +371,17 @@ export default function Opportunities() {
   const loadSurveys = useCallback(async () => {
     setSurveysLoading(true);
     setSurveysError('');
+    setNoProfile(false);
     try {
       const results = await getSurveyOpportunities();
       setSurveys(results as ExtendedSurveyOpportunity[]);
     } catch (err) {
-      setSurveysError(err instanceof Error ? err.message : 'Unable to load surveys.');
+      const e = err as Error & { code?: string };
+      if (e.code === 'NO_PROFILE') {
+        setNoProfile(true);
+      } else {
+        setSurveysError(e.message || 'Unable to load surveys.');
+      }
     } finally {
       setSurveysLoading(false);
     }
@@ -502,6 +528,15 @@ export default function Opportunities() {
         <div className="opp-tab-content">
           {surveysLoading ? (
             <SkeletonGrid />
+          ) : noProfile ? (
+            <div className="opp-no-profile">
+              <div className="opp-no-profile-icon">👤</div>
+              <h3>Complete your survey profile</h3>
+              <p>You need to set your age, gender and give consent before surveys can be matched to you.</p>
+              <a href="/survey-profile" className="av-btn av-btn-primary">
+                Set up profile <ArrowUpRight size={14} />
+              </a>
+            </div>
           ) : surveysError ? (
             <div className="av-alert av-alert-error">
               <AlertCircle size={15} />
