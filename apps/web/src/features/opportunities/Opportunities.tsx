@@ -178,85 +178,113 @@ function SurveyFlowOverlay({
   onConfirm,
   loading,
   error,
+  notEligible,
 }: {
   offer: ExtendedSurveyOpportunity;
   onCancel: () => void;
   onConfirm: () => void;
   loading: boolean;
   error: string;
+  notEligible: { surveyCountry: string; userCountry: string } | null;
 }) {
   const cpiUsd = offer.cpiUsd ?? 0;
-  const userCountry = offer.userCountry ?? 'US';
+  const userCountry = offer.userCountry ?? 'KE';
   const localStr = formatLocal(cpiUsd, userCountry);
+
+  const COUNTRY_NAMES: Record<string, string> = {
+    KE: 'Kenya', US: 'United States', GB: 'United Kingdom',
+    CA: 'Canada', ZA: 'South Africa', AU: 'Australia',
+    NG: 'Nigeria', GH: 'Ghana', TZ: 'Tanzania', UG: 'Uganda',
+  };
+  const cname = (c: string) => COUNTRY_NAMES[c] ?? c;
 
   return (
     <div className="opp-overlay" role="dialog" aria-modal="true" aria-label="Survey details">
       <div className="opp-overlay-card">
         <div className="opp-overlay-header">
-          <span className="av-eyebrow">Starting survey</span>
+          <span className="av-eyebrow">{notEligible ? 'Not eligible' : 'Starting survey'}</span>
           <h2>{offer.title ?? 'Survey opportunity'}</h2>
         </div>
 
-        <div className="opp-overlay-reward">
-          <Coins size={20} />
-          <div className="opp-overlay-reward-main">
-            <span className="opp-overlay-reward-pts">{offer.rewardAmount.toLocaleString()} {offer.rewardUnit}</span>
-            {cpiUsd > 0 && (
-              <span className="opp-overlay-reward-usd">
-                {formatUsd(cpiUsd)}{localStr ? ` · ≈ ${localStr}` : ''}
-              </span>
+        {/* Not eligible state — shown after user tries to start */}
+        {notEligible ? (
+          <div className="opp-overlay-ineligible">
+            <div className="opp-overlay-ineligible-icon">🌍</div>
+            <strong>This survey is for {cname(notEligible.surveyCountry)} residents only</strong>
+            <p>
+              You are currently in <strong>{cname(notEligible.userCountry)}</strong>.
+              Survey providers target specific countries — you cannot participate in this one from your location.
+            </p>
+            <p className="opp-overlay-ineligible-tip">
+              Try other surveys — availability and eligibility vary per survey.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="opp-overlay-reward">
+              <Coins size={20} />
+              <div className="opp-overlay-reward-main">
+                <span className="opp-overlay-reward-pts">{offer.rewardAmount.toLocaleString()} {offer.rewardUnit}</span>
+                {cpiUsd > 0 && (
+                  <span className="opp-overlay-reward-usd">
+                    {formatUsd(cpiUsd)}{localStr ? ` · ≈ ${localStr}` : ''}
+                  </span>
+                )}
+              </div>
+              <span className="opp-overlay-reward-label">if you qualify and complete</span>
+            </div>
+
+            <div className="opp-overlay-steps">
+              <div className="opp-step">
+                <span className="opp-step-num">1</span>
+                <div>
+                  <strong>You'll be redirected</strong>
+                  <p>The survey opens in this tab. Complete it fully to earn your reward.</p>
+                </div>
+              </div>
+              <div className="opp-step">
+                <span className="opp-step-num">2</span>
+                <div>
+                  <strong>Qualification screening</strong>
+                  <p>Most surveys screen participants first. <strong style={{color:'var(--c-text)'}}>Not qualifying is normal</strong> — you'll be returned here immediately with no penalty.</p>
+                </div>
+              </div>
+              <div className="opp-step">
+                <span className="opp-step-num">3</span>
+                <div>
+                  <strong>Reward after verification</strong>
+                  <p>Completed surveys go through provider verification before your balance updates. This can take minutes to hours.</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="opp-overlay-disq-notice">
+              <AlertCircle size={13} />
+              <span>Most users don't qualify for every survey — this is expected. Keep trying others to earn.</span>
+            </div>
+
+            {error && (
+              <div className="av-alert av-alert-error">
+                <AlertCircle size={15} />
+                {error}
+              </div>
             )}
-          </div>
-          <span className="opp-overlay-reward-label">if you qualify and complete</span>
-        </div>
-
-        <div className="opp-overlay-steps">
-          <div className="opp-step">
-            <span className="opp-step-num">1</span>
-            <div>
-              <strong>You'll be redirected</strong>
-              <p>The survey opens in this tab. Complete it fully to earn your reward.</p>
-            </div>
-          </div>
-          <div className="opp-step">
-            <span className="opp-step-num">2</span>
-            <div>
-              <strong>Qualification screening</strong>
-              <p>Most surveys screen participants first. <strong style={{color:'var(--c-text)'}}>Not qualifying is normal</strong> — you'll be returned here immediately with no penalty.</p>
-            </div>
-          </div>
-          <div className="opp-step">
-            <span className="opp-step-num">3</span>
-            <div>
-              <strong>Reward after verification</strong>
-              <p>Completed surveys go through provider verification before your balance updates. This can take minutes to hours.</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="opp-overlay-disq-notice">
-          <AlertCircle size={13} />
-          <span>Most users don't qualify for every survey — this is expected. Keep trying others to earn.</span>
-        </div>
-
-        {error && (
-          <div className="av-alert av-alert-error">
-            <AlertCircle size={15} />
-            {error}
-          </div>
+          </>
         )}
 
         <div className="opp-overlay-actions">
           <button className="av-btn av-btn-secondary" onClick={onCancel} disabled={loading}>
-            Cancel
+            {notEligible ? 'Close' : 'Cancel'}
           </button>
-          <button className="av-btn av-btn-primary" onClick={onConfirm} disabled={loading}>
-            {loading ? (
-              <><RefreshCw size={14} className="av-spin" /> Opening...</>
-            ) : (
-              <>Continue <ChevronRight size={14} /></>
-            )}
-          </button>
+          {!notEligible && (
+            <button className="av-btn av-btn-primary" onClick={onConfirm} disabled={loading}>
+              {loading ? (
+                <><RefreshCw size={14} className="av-spin" /> Opening...</>
+              ) : (
+                <>Continue <ChevronRight size={14} /></>
+              )}
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -318,6 +346,7 @@ export default function Opportunities() {
   const [selectedSurvey, setSelectedSurvey] = useState<ExtendedSurveyOpportunity | null>(null);
   const [startingId, setStartingId] = useState<string | null>(null);
   const [startError, setStartError] = useState('');
+  const [notEligible, setNotEligible] = useState<{ surveyCountry: string; userCountry: string } | null>(null);
 
   const loadSurveys = useCallback(async () => {
     setSurveysLoading(true);
@@ -350,13 +379,14 @@ export default function Opportunities() {
 
   function handleSelectSurvey(id: string) {
     const offer = surveys.find(s => s.id === id);
-    if (offer) { setSelectedSurvey(offer); setStartError(''); }
+    if (offer) { setSelectedSurvey(offer); setStartError(''); setNotEligible(null); }
   }
 
   async function handleConfirmStart() {
     if (!selectedSurvey) return;
     setStartingId(selectedSurvey.id);
     setStartError('');
+    setNotEligible(null);
     try {
       const result = await startSurvey(selectedSurvey.id);
       const dest = new URL(result.entryLink!);
@@ -364,12 +394,13 @@ export default function Opportunities() {
       setSelectedSurvey(null);
       window.location.assign(dest.toString());
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to start survey.';
-      // Surface VPN detection as a specific error
-      if (msg.toLowerCase().includes('vpn') || msg.toLowerCase().includes('proxy')) {
-        setStartError('\ud83d\udea8 VPN or proxy detected. Disable it and try again. Survey providers require your real location.');
+      const e = err as Error & { code?: string; surveyCountry?: string; userCountry?: string };
+      if (e.code === 'not_eligible') {
+        setNotEligible({ surveyCountry: e.surveyCountry ?? 'US', userCountry: e.userCountry ?? '??' });
+      } else if (e.message?.toLowerCase().includes('vpn') || e.message?.toLowerCase().includes('proxy')) {
+        setStartError('🚨 VPN or proxy detected. Disable it and try again.');
       } else {
-        setStartError(msg);
+        setStartError(e.message || 'Unable to start survey.');
       }
       setStartingId(null);
     }
@@ -382,10 +413,11 @@ export default function Opportunities() {
       {selectedSurvey && (
         <SurveyFlowOverlay
           offer={selectedSurvey}
-          onCancel={() => { setSelectedSurvey(null); setStartingId(null); }}
+          onCancel={() => { setSelectedSurvey(null); setStartingId(null); setNotEligible(null); }}
           onConfirm={handleConfirmStart}
           loading={startingId !== null}
           error={startError}
+          notEligible={notEligible}
         />
       )}
 

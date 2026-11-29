@@ -18,30 +18,33 @@ const MYPINIO_COUNTRY_LOCALES: Record<string, string> = {
   AU: 'en-AU'
 };
 
-// Detect user country from Vercel geo header (production) or default to KE (dev).
-// Does NOT block — all users see surveys. Eligibility is shown on the card.
-function detectCountry(req: Parameters<Router>[0]): { userCountry: string; apiCountry: string; apiLocale: string } {
-  const raw = (req.get('x-avenza-country') ?? '').toUpperCase();
-  // In production, use the verified geo header. In dev, default to KE.
-  // If the header is missing/invalid in production, fall back to KE (not US)
-  // so Kenyan users aren't incorrectly marked ineligible.
-  const userCountry = /^[A-Z]{2}$/.test(raw) && raw !== 'ZZ'
-    ? raw
-    : 'KE';
+const COUNTRY_NAMES: Record<string, string> = {
+  KE: 'Kenya', US: 'United States', GB: 'United Kingdom',
+  CA: 'Canada', ZA: 'South Africa', AU: 'Australia',
+  NG: 'Nigeria', GH: 'Ghana', TZ: 'Tanzania', UG: 'Uganda',
+};
 
-  // Use the user's own country for the API call if it's a supported market,
-  // otherwise fall back to US so we always get some surveys to display.
-  const apiCountry = MYPINIO_COUNTRY_LOCALES[userCountry] ? userCountry : 'US';
-  const apiLocale = MYPINIO_COUNTRY_LOCALES[apiCountry]!;
-
-  return { userCountry, apiCountry, apiLocale };
+function countryLabel(code: string): string {
+  return COUNTRY_NAMES[code] ?? code;
 }
 
-// GET /mypinio/offers — returns surveys for ALL users regardless of country.
-// ALL surveys are shown as eligible on the card — eligibility is only enforced at start time.
+// Detect the user's real country from Vercel geo header.
+// Always fetches US surveys (most inventory) so every user sees something.
+// The user's real country is passed back so the frontend/start route can gate eligibility.
+function detectCountry(req: Parameters<Router>[0]): { userCountry: string } {
+  const raw = (req.get('x-avenza-country') ?? '').toUpperCase();
+  const userCountry = /^[A-Z]{2}$/.test(raw) && raw !== 'ZZ' ? raw : 'KE';
+  return { userCountry };
+}
+
+// GET /mypinio/offers — always fetches US surveys (most inventory).
+// Every user sees all surveys. Eligibility is only enforced at start time.
 router.get('/offers', requireAuth, async (req, res) => {
   const userId = res.locals.userId;
-  const { userCountry, apiCountry, apiLocale } = detectCountry(req);
+  const { userCountry } = detectCountry(req);
+  // Always fetch US — highest inventory. Users from any country can see them.
+  const apiCountry = 'US';
+  const apiLocale = 'en-US';
 
   try {
     const profileResult = await pool.query(
@@ -259,10 +262,14 @@ router.post('/offers/:offerId/start', detectProxy, verifyCountry, requireAuth, a
     const offer = offerResult.rows[0];
     const currentCountry = res.locals.country as string;
 
+    // User is not in the survey's target country — tell them clearly.
     if (currentCountry !== offer.country) {
       res.status(403).json({
         success: false,
-        message: `This survey is only available in ${offer.country}. Your current location (${currentCountry}) is not eligible.`
+        code: 'not_eligible',
+        surveyCountry: offer.country,
+        userCountry: currentCountry,
+        message: `This survey is only available to residents of ${countryLabel(offer.country)}. You are currently in ${countryLabel(currentCountry)} and are not eligible to start it.`
       });
       return;
     }

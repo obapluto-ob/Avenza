@@ -60,7 +60,15 @@ export async function startSurvey(offerId: string): Promise<StartSurveyResponse>
     }
   );
 
-  const data: StartSurveyResponse = await response.json();
+  const data = await response.json() as StartSurveyResponse & { code?: string; surveyCountry?: string; userCountry?: string };
+
+  if (data.code === 'not_eligible') {
+    const err = Object.assign(
+      new Error(data.message || 'Not eligible for this survey.'),
+      { code: 'not_eligible', surveyCountry: data.surveyCountry, userCountry: data.userCountry }
+    );
+    throw err;
+  }
 
   if (!response.ok || !data.success || !data.entryLink) {
     throw new Error(data.message || 'Unable to start this survey.');
