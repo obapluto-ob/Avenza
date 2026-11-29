@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, RefreshCw, AlertCircle, ExternalLink,
   Clock, CheckCircle2, Info, Coins, Smartphone,
-  Link2, PlayCircle, ClipboardList, Zap, Tv
+  Link2, PlayCircle, ClipboardList, Zap, Tv, Droplets
 } from 'lucide-react';
 import AppShell from '../../components/AppShell';
 import '../../styles/design-system.css';
@@ -11,12 +11,18 @@ import './OfferwallPage.css';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 const OW_APP_ID = '69d153f5d23e7b2d0b056eefd5ac4924';
+const FF_REF_URL = 'https://firefaucet.win/ref/1628213';
+
+function isMobile(): boolean {
+  return /Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(navigator.userAgent);
+}
 
 export default function OfferwallPage() {
   const navigate = useNavigate();
   const [providerId, setProviderId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [onMobile] = useState(isMobile);
 
   useEffect(() => {
     fetch(`${API_URL}/offerwall/offers`, { credentials: 'include' })
@@ -99,42 +105,61 @@ export default function OfferwallPage() {
           </div>
         </div>
 
-        {/* Earning sources — all sources from OfferwallApi dashboard */}
+        {/* Earning sources */}
         <div className="ow-sources">
           <p className="ow-sources-title">Available earning sources</p>
           <div className="ow-sources-grid">
             {[
-              { icon: <Zap size={15} />,         label: 'Offers',        desc: 'App installs, sign-ups, games' },
-              { icon: <PlayCircle size={15} />,   label: 'PTC / Video',   desc: 'Watch ads and short videos' },
-              { icon: <Tv size={15} />,          label: 'YouTube',       desc: 'Watch YouTube videos for rewards' },
-              { icon: <Link2 size={15} />,        label: 'Shortlinks',    desc: 'Visit shortened URLs to earn' },
-              { icon: <ClipboardList size={15} />,label: 'Tasks',         desc: 'Complete micro-tasks' },
-              { icon: <Coins size={15} />,        label: 'Faucet',        desc: 'Claim small rewards periodically' },
+              { icon: <Zap size={15} />,          label: 'Offers',       desc: 'App installs, sign-ups, games' },
+              { icon: <PlayCircle size={15} />,    label: 'PTC / Video',  desc: 'Watch ads and short videos' },
+              { icon: <Tv size={15} />,            label: 'YouTube',      desc: 'Watch YouTube videos for rewards' },
+              { icon: <Link2 size={15} />,         label: 'Shortlinks',   desc: 'Visit shortened URLs to earn' },
+              { icon: <ClipboardList size={15} />, label: 'Tasks',        desc: 'Complete micro-tasks' },
+              { icon: <Coins size={15} />,         label: 'Faucet',       desc: 'Claim small rewards periodically' },
             ].map(({ icon, label, desc }) => (
               <div key={label} className="ow-source-card">
                 <span className="ow-source-icon">{icon}</span>
-                <div>
-                  <strong>{label}</strong>
-                  <p>{desc}</p>
-                </div>
+                <div><strong>{label}</strong><p>{desc}</p></div>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Mobile redirect notice */}
-        <div className="ow-mobile-notice">
-          <Smartphone size={14} />
-          <div>
-            <strong>On mobile?</strong>
-            <p>
-              Some offers (especially PTC/video ads) redirect through multiple pages before reaching the task.
-              This is normal — each redirect is part of the ad network chain.
-              <strong> Stay patient and don't close the tab</strong> until you reach the final destination.
-              If a redirect loops, go back and try a different offer.
-            </p>
-          </div>
+        {/* FireFaucet Network */}
+        <div className="ow-sources">
+          <p className="ow-sources-title">Bonus earning network</p>
+          <a
+            href={FF_REF_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ow-source-card"
+            style={{ textDecoration: 'none', display: 'flex', cursor: 'pointer' }}
+          >
+            <span className="ow-source-icon" style={{ background: 'rgba(59,130,246,0.12)', color: '#3b82f6' }}>
+              <Droplets size={15} />
+            </span>
+            <div style={{ flex: 1 }}>
+              <strong style={{ color: 'var(--c-text)' }}>Faucet Network</strong>
+              <p>Earn extra rewards through our partner faucet network. Free to join, instant access.</p>
+            </div>
+            <ExternalLink size={12} style={{ color: 'var(--c-text-muted)', flexShrink: 0, marginTop: 2 }} />
+          </a>
         </div>
+
+        {/* Mobile notice */}
+        {onMobile && (
+          <div className="ow-mobile-notice">
+            <Smartphone size={14} />
+            <div>
+              <strong>You're on mobile</strong>
+              <p>
+                Offers work on mobile but some PTC/video ads redirect through multiple pages — this is normal.
+                <strong> Keep the tab open</strong> until you reach the final task page.
+                For the best experience with app-install offers, use a desktop browser.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Launch */}
         {loading ? (

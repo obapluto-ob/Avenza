@@ -1,0 +1,559 @@
+import { useEffect, useState, useCallback } from 'react';
+import {
+  Users, Activity, ShieldAlert, Coins, RefreshCw,
+  AlertCircle, CheckCircle2, Clock, ExternalLink, ChevronRight
+} from 'lucide-react';
+import AppShell from '../../components/AppShell';
+import '../../styles/design-system.css';
+
+const API = import.meta.env.VITE_API_URL || '/api';
+
+type Tab = 'users' | 'activity' | 'fraud' | 'offerwall';
+
+interface UserRow {
+  id: string;
+  username: string;
+  display_name: string;
+  account_status: string;
+  created_at: string;
+  last_seen_at: string | null;
+  balance: string;
+  unit: string;
+  offerwall_claims: string;
+  offerwall_credited: string;
+  survey_sessions: string;
+  is_admin: boolean;
+}
+
+interface ActivityRow {
+  event_type: string;
+  id: string;
+  created_at: string;
+  username: string | null;
+  display_name: string | null;
+  detail: string;
+  amount: string | null;
+  status: string;
+  is_test: boolean;
+}
+
+interface FraudData {
+  duplicateDisplayNames: { display_name: string; account_count: string; usernames: string[]; first_created: string }[];
+  rapidTaskCompletions: { username: string; display_name: string; claims_in_window: string; window_start: string; window_end: string }[];
+  unknownPostbackSubs: { provider_user_id: string; event_count: string; total_payout_usd: string; last_seen: string }[];
+  failedPostbacks: { id: string; provider_user_id: string; offer_name: string; payout_usd: string; processing_error: string; created_at: string; username: string | null }[];
+}
+
+interface Claim {
+  id: string;
+  provider_transaction_id: string;
+  offer_name: string;
+  currency_amount: string;
+  currency_name: string;
+  verified_payout_usd: string;
+  provider_status: string;
+  funding_status: string;
+  wallet_status: string;
+  created_at: string;
+  username: string;
+  display_name: string;
+}
+
+function timeAgo(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const m = Math.floor(diff / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
+
+function Badge({ s, color }: { s: string; color?: string }) {
+  const map: Record<string, string> = {
+    pending: '#f59e0b', credited: '#10b981', reversed: '#ef4444',
+    approved: '#10b981', confirmed: '#10b981', processed: '#10b981',
+    ignored: '#6b7280', failed: '#ef4444', active: '#10b981',
+    completed: '#10b981', login: '#6366f1', wallet_tx: '#10b981',
+    offerwall_postback: '#f59e0b',
+  };
+  const c = color ?? map[s] ?? '#6b7280';
+  return (
+    <span style={{
+      background: `${c}22`, color: c, border: `1px solid ${c}44`,
+      borderRadius: 6, padding: '2px 7px', fontSize: 10,
+      fontWeight: 700, letterSpacing: '0.4px', textTransform: 'uppercase',
+      whiteSpace: 'nowrap',
+    }}>{s}</span>
+  );
+}
+
+function Card({ children, style, onClick }: { children: React.ReactNode; style?: React.CSSProperties; onClick?: () => void }) {
+  return (
+    <div
+      onClick={onClick}
+      style={{
+        background: 'var(--c-surface)', border: '1px solid var(--c-border)',
+        borderRadius: 12, padding: '14px 16px', ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return (
+    <p style={{
+      fontSize: 10, fontWeight: 700, letterSpacing: '1.2px',
+      textTransform: 'uppercase', color: 'var(--c-text-muted)',
+      margin: '0 0 10px',
+    }}>{children}</p>
+  );
+}
+
+function UsersTab() {
+  const [users, setUsers] = useState<UserRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [selected, setSelected] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const r = await fetch(`${API}/admin/users/all`, { credentials: 'include' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.message);
+      setUsers(d.users);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed');
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  if (loading) return <div style={{ textAlign: 'center', padding: 40, color: 'var(--c-text-muted)' }}><RefreshCw size={18} className="av-spin" /></div>;
+  if (error) return <div style={{ color: '#ef4444', display: 'flex', gap: 8, padding: 16 }}><AlertCircle size={14} />{error}</div>;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+        <span style={{ fontSize: 12, color: 'var(--c-text-muted)' }}>{users.length} users on system</span>
+        <button onClick={load} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-text-muted)' }}>
+          <RefreshCw size={13} />
+        </button>
+      </div>
+      {users.map(u => (
+        <Card key={u.id} style={{ cursor: 'pointer', transition: 'border-color 0.15s', borderColor: selected === u.id ? 'var(--c-accent)' : undefined }}
+          onClick={() => setSelected(selected === u.id ? null : u.id)}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <img
+              src={`https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(u.username)}&backgroundColor=0d1220&radius=50`}
+              alt="" style={{ width: 36, height: 36, borderRadius: '50%', flexShrink: 0 }}
+            />
+            <div style={{ flex: 1, minWidth: 140 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
+                <span style={{ fontWeight: 700, fontSize: 14 }}>{u.display_name}</span>
+                <span style={{ color: 'var(--c-text-muted)', fontSize: 11 }}>@{u.username}</span>
+                {u.is_admin && <Badge s="admin" color="#f59e0b" />}
+                <Badge s={u.account_status} />
+              </div>
+              <div style={{ display: 'flex', gap: 12, fontSize: 11, color: 'var(--c-text-muted)' }}>
+                <span>Joined {timeAgo(u.created_at)}</span>
+                {u.last_seen_at && <span>Active {timeAgo(u.last_seen_at)}</span>}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 16, fontSize: 12, textAlign: 'center' }}>
+              <div>
+                <div style={{ fontWeight: 700, color: 'var(--c-accent)' }}>{Number(u.balance).toLocaleString()}</div>
+                <div style={{ color: 'var(--c-text-muted)', fontSize: 10 }}>{u.unit}</div>
+              </div>
+              <div>
+                <div style={{ fontWeight: 700 }}>{u.offerwall_credited}/{u.offerwall_claims}</div>
+                <div style={{ color: 'var(--c-text-muted)', fontSize: 10 }}>OW tasks</div>
+              </div>
+              <div>
+                <div style={{ fontWeight: 700 }}>{u.survey_sessions}</div>
+                <div style={{ color: 'var(--c-text-muted)', fontSize: 10 }}>surveys</div>
+              </div>
+            </div>
+            <ChevronRight size={14} style={{ color: 'var(--c-text-muted)', transform: selected === u.id ? 'rotate(90deg)' : undefined, transition: 'transform 0.2s' }} />
+          </div>
+
+          {selected === u.id && (
+            <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--c-border)', fontSize: 12, color: 'var(--c-text-muted)' }}>
+              <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
+                <div><span style={{ color: 'var(--c-text)' }}>User ID:</span> <code style={{ fontSize: 11 }}>{u.id}</code></div>
+                <div><span style={{ color: 'var(--c-text)' }}>Balance:</span> {Number(u.balance).toLocaleString()} {u.unit}</div>
+                <div><span style={{ color: 'var(--c-text)' }}>OW Claims:</span> {u.offerwall_claims} total, {u.offerwall_credited} credited</div>
+                <div><span style={{ color: 'var(--c-text)' }}>Surveys:</span> {u.survey_sessions}</div>
+              </div>
+            </div>
+          )}
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function ActivityTab() {
+  const [activity, setActivity] = useState<ActivityRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const r = await fetch(`${API}/admin/users/activity?limit=100`, { credentials: 'include' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.message);
+      setActivity(d.activity);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed');
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const typeColor: Record<string, string> = {
+    offerwall_postback: '#f59e0b',
+    wallet_tx: '#10b981',
+    login: '#6366f1',
+  };
+
+  if (loading) return <div style={{ textAlign: 'center', padding: 40, color: 'var(--c-text-muted)' }}><RefreshCw size={18} className="av-spin" /></div>;
+  if (error) return <div style={{ color: '#ef4444', display: 'flex', gap: 8, padding: 16 }}><AlertCircle size={14} />{error}</div>;
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
+        <span style={{ fontSize: 12, color: 'var(--c-text-muted)' }}>Last {activity.length} events</span>
+        <button onClick={load} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-text-muted)' }}>
+          <RefreshCw size={13} />
+        </button>
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+          <thead>
+            <tr style={{ borderBottom: '1px solid var(--c-border)', color: 'var(--c-text-muted)', textAlign: 'left' }}>
+              {['Type', 'User', 'Detail', 'Amount', 'Status', 'Time'].map(h => (
+                <th key={h} style={{ padding: '6px 10px', fontWeight: 600 }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {activity.map(ev => (
+              <tr key={ev.id} style={{ borderBottom: '1px solid var(--c-border)' }}>
+                <td style={{ padding: '7px 10px' }}>
+                  <Badge s={ev.event_type.replace('_', ' ')} color={typeColor[ev.event_type]} />
+                  {ev.is_test && <span style={{ marginLeft: 4, fontSize: 10, color: '#f59e0b', fontWeight: 700 }}>TEST</span>}
+                </td>
+                <td style={{ padding: '7px 10px', fontWeight: 600 }}>
+                  {ev.username ? `@${ev.username}` : <span style={{ color: '#ef4444' }}>unknown</span>}
+                </td>
+                <td style={{ padding: '7px 10px', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--c-text-muted)' }}>
+                  {ev.detail}
+                </td>
+                <td style={{ padding: '7px 10px', fontWeight: 700, color: 'var(--c-accent)' }}>
+                  {ev.amount ? Number(ev.amount).toLocaleString() : '—'}
+                </td>
+                <td style={{ padding: '7px 10px' }}><Badge s={ev.status} /></td>
+                <td style={{ padding: '7px 10px', color: 'var(--c-text-muted)', whiteSpace: 'nowrap' }}>{timeAgo(ev.created_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function FraudTab() {
+  const [data, setData] = useState<FraudData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const r = await fetch(`${API}/admin/users/fraud`, { credentials: 'include' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.message);
+      setData(d.fraud);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed');
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  if (loading) return <div style={{ textAlign: 'center', padding: 40, color: 'var(--c-text-muted)' }}><RefreshCw size={18} className="av-spin" /></div>;
+  if (error) return <div style={{ color: '#ef4444', display: 'flex', gap: 8, padding: 16 }}><AlertCircle size={14} />{error}</div>;
+  if (!data) return null;
+
+  const totalSignals = data.duplicateDisplayNames.length + data.rapidTaskCompletions.length +
+    data.unknownPostbackSubs.length + data.failedPostbacks.length;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <ShieldAlert size={16} style={{ color: totalSignals > 0 ? '#ef4444' : '#10b981' }} />
+          <span style={{ fontSize: 13, fontWeight: 600 }}>
+            {totalSignals === 0 ? 'No fraud signals detected' : `${totalSignals} signal${totalSignals > 1 ? 's' : ''} detected`}
+          </span>
+        </div>
+        <button onClick={load} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-text-muted)' }}>
+          <RefreshCw size={13} />
+        </button>
+      </div>
+
+      {data.duplicateDisplayNames.length > 0 && (
+        <div>
+          <SectionTitle>Duplicate display names ({data.duplicateDisplayNames.length})</SectionTitle>
+          {data.duplicateDisplayNames.map(d => (
+            <Card key={d.display_name} style={{ marginBottom: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <span style={{ fontWeight: 700, fontSize: 13 }}>{d.display_name}</span>
+                  <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--c-text-muted)' }}>{d.account_count} accounts</span>
+                </div>
+                <Badge s="duplicate" color="#ef4444" />
+              </div>
+              <div style={{ marginTop: 6, fontSize: 11, color: 'var(--c-text-muted)' }}>
+                {d.usernames.map(u => <code key={u} style={{ marginRight: 8 }}>@{u}</code>)}
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {data.rapidTaskCompletions.length > 0 && (
+        <div>
+          <SectionTitle>Rapid task completions — possible bot ({data.rapidTaskCompletions.length})</SectionTitle>
+          {data.rapidTaskCompletions.map((r, i) => (
+            <Card key={i} style={{ marginBottom: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontWeight: 700, fontSize: 13 }}>@{r.username}</span>
+                <Badge s={`${r.claims_in_window} tasks / 10min`} color="#ef4444" />
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--c-text-muted)', marginTop: 4 }}>
+                {timeAgo(r.window_start)} — {timeAgo(r.window_end)}
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {data.unknownPostbackSubs.length > 0 && (
+        <div>
+          <SectionTitle>Unknown postback sub IDs ({data.unknownPostbackSubs.length})</SectionTitle>
+          {data.unknownPostbackSubs.map(s => (
+            <Card key={s.provider_user_id} style={{ marginBottom: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <code style={{ fontSize: 11 }}>{s.provider_user_id}</code>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <Badge s={`${s.event_count} events`} color="#f59e0b" />
+                  <Badge s={`$${Number(s.total_payout_usd).toFixed(4)}`} color="#f59e0b" />
+                </div>
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--c-text-muted)', marginTop: 4 }}>Last seen {timeAgo(s.last_seen)}</div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {data.failedPostbacks.length > 0 && (
+        <div>
+          <SectionTitle>Failed postback processing ({data.failedPostbacks.length})</SectionTitle>
+          {data.failedPostbacks.map(p => (
+            <Card key={p.id} style={{ marginBottom: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <span style={{ fontWeight: 700, fontSize: 12 }}>{p.offer_name || 'Unknown offer'}</span>
+                  <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--c-text-muted)' }}>
+                    {p.username ? `@${p.username}` : p.provider_user_id}
+                  </span>
+                </div>
+                <Badge s="failed" color="#ef4444" />
+              </div>
+              {p.processing_error && (
+                <div style={{ marginTop: 6, fontSize: 11, color: '#ef4444', fontFamily: 'monospace' }}>{p.processing_error}</div>
+              )}
+              <div style={{ fontSize: 11, color: 'var(--c-text-muted)', marginTop: 4 }}>{timeAgo(p.created_at)}</div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {totalSignals === 0 && (
+        <div style={{ textAlign: 'center', padding: 40, color: 'var(--c-text-muted)' }}>
+          <CheckCircle2 size={28} style={{ marginBottom: 10, color: '#10b981' }} />
+          <p style={{ margin: 0, fontWeight: 600 }}>System looks clean</p>
+          <p style={{ margin: '4px 0 0', fontSize: 12 }}>No suspicious patterns detected.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OfferwallTab() {
+  const [claims, setClaims] = useState<Claim[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [crediting, setCrediting] = useState<string | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const r = await fetch(`${API}/admin/offerwall/claims`, { credentials: 'include' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.message);
+      setClaims(d.claims);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed');
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function credit(id: string) {
+    setCrediting(id); setResult(null);
+    try {
+      const r = await fetch(`${API}/admin/offerwall/claims/${id}/credit`, { method: 'POST', credentials: 'include' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.message);
+      setResult({ ok: true, msg: d.message });
+      setClaims(prev => prev.filter(c => c.id !== id));
+    } catch (e) {
+      setResult({ ok: false, msg: e instanceof Error ? e.message : 'Failed' });
+    } finally { setCrediting(null); }
+  }
+
+  if (loading) return <div style={{ textAlign: 'center', padding: 40, color: 'var(--c-text-muted)' }}><RefreshCw size={18} className="av-spin" /></div>;
+  if (error) return <div style={{ color: '#ef4444', display: 'flex', gap: 8, padding: 16 }}><AlertCircle size={14} />{error}</div>;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {result && (
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 10,
+          background: result.ok ? '#10b98122' : '#ef444422',
+          border: `1px solid ${result.ok ? '#10b98144' : '#ef444444'}`,
+          borderRadius: 10, padding: '10px 14px', fontSize: 13,
+          color: result.ok ? '#10b981' : '#ef4444',
+        }}>
+          {result.ok ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+          {result.msg}
+        </div>
+      )}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span style={{ fontSize: 12, color: 'var(--c-text-muted)' }}>{claims.length} pending claims</span>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <a href="https://offerwallapi.com/dashboard" target="_blank" rel="noopener noreferrer"
+            style={{ fontSize: 11, color: 'var(--c-accent)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <ExternalLink size={11} /> OW Dashboard
+          </a>
+          <button onClick={load} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-text-muted)' }}>
+            <RefreshCw size={13} />
+          </button>
+        </div>
+      </div>
+      {claims.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: 48, color: 'var(--c-text-muted)' }}>
+          <CheckCircle2 size={28} style={{ marginBottom: 10, color: '#10b981' }} />
+          <p style={{ margin: 0, fontWeight: 600 }}>No pending claims</p>
+        </div>
+      ) : claims.map(c => (
+        <Card key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 180 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+              <span style={{ fontWeight: 700, fontSize: 13 }}>{c.display_name}</span>
+              <span style={{ color: 'var(--c-text-muted)', fontSize: 11 }}>@{c.username}</span>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 6 }}>{c.offer_name}</div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <Badge s={c.funding_status} />
+              <Badge s={c.wallet_status} />
+              <span style={{ fontSize: 11, color: 'var(--c-text-muted)', display: 'flex', alignItems: 'center', gap: 3 }}>
+                <Clock size={10} /> {timeAgo(c.created_at)}
+              </span>
+            </div>
+          </div>
+          <div style={{ textAlign: 'right', minWidth: 100 }}>
+            <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--c-accent)' }}>
+              {Number(c.currency_amount).toLocaleString()} {c.currency_name}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--c-text-muted)' }}>${Number(c.verified_payout_usd).toFixed(4)} USD</div>
+          </div>
+          <button
+            onClick={() => credit(c.id)}
+            disabled={crediting === c.id}
+            style={{
+              background: crediting === c.id ? 'var(--c-border)' : '#10b981',
+              color: '#fff', border: 'none', borderRadius: 8,
+              padding: '8px 16px', fontSize: 12, fontWeight: 700,
+              cursor: crediting === c.id ? 'not-allowed' : 'pointer',
+              display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap',
+            }}
+          >
+            {crediting === c.id
+              ? <><RefreshCw size={12} className="av-spin" /> Crediting...</>
+              : <><CheckCircle2 size={12} /> Credit User</>}
+          </button>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
+  { id: 'users',    label: 'Users',          icon: Users       },
+  { id: 'activity', label: 'Activity',       icon: Activity    },
+  { id: 'fraud',    label: 'Fraud Signals',  icon: ShieldAlert },
+  { id: 'offerwall',label: 'OW Claims',      icon: Coins       },
+];
+
+export default function AdminDashboardPage() {
+  const [tab, setTab] = useState<Tab>('users');
+
+  return (
+    <AppShell>
+      <div style={{ maxWidth: 960, margin: '0 auto', padding: '24px 16px' }}>
+        <div style={{ marginBottom: 24 }}>
+          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--c-accent)', textTransform: 'uppercase' }}>
+            Admin
+          </span>
+          <h1 style={{ margin: '4px 0 4px', fontSize: 22, fontWeight: 700 }}>Dashboard</h1>
+          <p style={{ color: 'var(--c-text-muted)', fontSize: 13, margin: 0 }}>
+            Monitor users, activity, fraud signals and offerwall rewards.
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', gap: 2, marginBottom: 24, borderBottom: '1px solid var(--c-border)', overflowX: 'auto' }}>
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              onClick={() => setTab(id)}
+              style={{
+                background: 'none', border: 'none', cursor: 'pointer',
+                padding: '8px 14px', fontSize: 12, fontWeight: 600,
+                color: tab === id ? 'var(--c-accent)' : 'var(--c-text-muted)',
+                borderBottom: tab === id ? '2px solid var(--c-accent)' : '2px solid transparent',
+                marginBottom: -1, display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap',
+              }}
+            >
+              <Icon size={13} />{label}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'users'     && <UsersTab />}
+        {tab === 'activity'  && <ActivityTab />}
+        {tab === 'fraud'     && <FraudTab />}
+        {tab === 'offerwall' && <OfferwallTab />}
+      </div>
+    </AppShell>
+  );
+}

@@ -25,8 +25,8 @@ const NAV_ITEMS = [
 ];
 
 const ADMIN_NAV_ITEMS = [
-  { to: '/admin/offerwall', label: 'Rewards',  icon: ShieldCheck },
-  { to: '/profile',         label: 'Profile',  icon: UserRound   },
+  { to: '/admin/offerwall', label: 'Dashboard', icon: ShieldCheck },
+  { to: '/profile',         label: 'Profile',   icon: UserRound   },
 ];
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';

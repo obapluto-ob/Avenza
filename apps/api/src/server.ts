@@ -19,6 +19,7 @@ import offerwallOffersRouter from './routes/offerwall-offers.js';
 import offerwallAdminRouter from './routes/offerwall-admin.js';
 import walletRouter from './routes/wallet.js';
 import bootstrapRouter from './routes/bootstrap.js';
+import adminUsersRouter from './routes/admin-users.js';
 
 const app = express();
 
@@ -182,6 +183,7 @@ app.use('/api/bootstrap/admin', bootstrapRouter);
 // ADMINISTRATOR ROUTES
 // =========================================================
 
+app.use('/api/admin/users', adminUsersRouter);
 app.use('/api/admin', adminRouter);
 
 // =========================================================
