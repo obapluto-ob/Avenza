@@ -20,26 +20,28 @@ router.get('/all', async (_req, res) => {
          u.display_name,
          u.account_status,
          u.created_at,
-         -- last session activity
          MAX(s.last_seen_at) AS last_seen_at,
-         -- wallet balance
-         COALESCE(w.balance, 0) AS balance,
-         COALESCE(w.unit, 'pts') AS unit,
-         -- task counts
+         COALESCE(SUM(
+           CASE
+             WHEN t.transaction_type IN ('survey_credit','survey_reinstatement_credit','offerwall_credit','adjustment_credit') THEN t.amount
+             WHEN t.transaction_type IN ('withdrawal_debit','reversal','offerwall_reversal','adjustment_debit') THEN -t.amount
+             ELSE 0
+           END
+         ), 0) AS balance,
+         COALESCE(MAX(t.unit), 'pts') AS unit,
          COUNT(DISTINCT oc.id) AS offerwall_claims,
          COUNT(DISTINCT oc.id) FILTER (WHERE oc.wallet_status = 'credited') AS offerwall_credited,
-         COUNT(DISTINCT ms.id) AS survey_sessions,
-         -- is admin
+         COUNT(DISTINCT ss.id) AS survey_sessions,
          EXISTS (
            SELECT 1 FROM public.user_roles r
            WHERE r.user_id = u.id AND r.role_name = 'admin' AND r.revoked_at IS NULL
          ) AS is_admin
        FROM public.users u
        LEFT JOIN public.user_sessions s ON s.user_id = u.id AND s.revoked_at IS NULL
-       LEFT JOIN public.wallets w ON w.user_id = u.id
+       LEFT JOIN public.wallet_transactions t ON t.user_id = u.id
        LEFT JOIN public.offerwall_reward_claims oc ON oc.user_id = u.id
-       LEFT JOIN public.mypinio_survey_sessions ms ON ms.user_id = u.id
-       GROUP BY u.id, w.balance, w.unit
+       LEFT JOIN public.survey_sessions ss ON ss.user_id = u.id
+       GROUP BY u.id
        ORDER BY u.created_at ASC`
     );
     res.json({ success: true, users: result.rows });
@@ -57,7 +59,6 @@ router.get('/all', async (_req, res) => {
 router.get('/activity', async (req, res) => {
   const limit = Math.min(Number(req.query.limit) || 100, 200);
   try {
-    // Combine offerwall postbacks + wallet transactions into one feed
     const result = await pool.query(
       `SELECT * FROM (
          SELECT
@@ -118,8 +119,6 @@ router.get('/activity', async (req, res) => {
 // =========================================================
 // FRAUD SIGNALS
 // GET /api/admin/users/fraud
-// Detects: duplicate display names, rapid task completions,
-// users with 0 balance but many claims, unknown postback subs
 // =========================================================
 
 const fraudLimitSchema = z.coerce.number().int().min(1).max(200).default(50);
@@ -131,7 +130,6 @@ router.get('/fraud', async (req, res) => {
   try {
     const [dupeNames, rapidClaims, unknownSubs, failedPostbacks] = await Promise.all([
 
-      // Users sharing the same display_name (potential duplicate accounts)
       pool.query(
         `SELECT
            display_name,
@@ -146,7 +144,6 @@ router.get('/fraud', async (req, res) => {
         [limit]
       ),
 
-      // Users who completed >3 offerwall tasks within 10 minutes (bot-like)
       pool.query(
         `SELECT
            u.username,
@@ -166,7 +163,6 @@ router.get('/fraud', async (req, res) => {
         [limit]
       ),
 
-      // Postback events with no matching user (unknown sub_id)
       pool.query(
         `SELECT
            provider_user_id,
@@ -182,7 +178,6 @@ router.get('/fraud', async (req, res) => {
         [limit]
       ),
 
-      // Postbacks that failed processing
       pool.query(
         `SELECT
            e.id,
@@ -233,11 +228,18 @@ router.get('/:username', async (req, res) => {
       pool.query(
         `SELECT
            u.id, u.username, u.display_name, u.account_status, u.created_at,
-           COALESCE(w.balance, 0) AS balance,
-           COALESCE(w.unit, 'pts') AS unit
+           COALESCE(SUM(
+             CASE
+               WHEN t.transaction_type IN ('survey_credit','survey_reinstatement_credit','offerwall_credit','adjustment_credit') THEN t.amount
+               WHEN t.transaction_type IN ('withdrawal_debit','reversal','offerwall_reversal','adjustment_debit') THEN -t.amount
+               ELSE 0
+             END
+           ), 0) AS balance,
+           COALESCE(MAX(t.unit), 'pts') AS unit
          FROM public.users u
-         LEFT JOIN public.wallets w ON w.user_id = u.id
-         WHERE u.username = $1`,
+         LEFT JOIN public.wallet_transactions t ON t.user_id = u.id
+         WHERE u.username = $1
+         GROUP BY u.id`,
         [username]
       ),
       pool.query(
