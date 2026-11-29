@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid, RefreshCw, Clock, Coins, ArrowUpRight,
   AlertCircle, Info, Zap, Search, ChevronRight,
-  Globe, DollarSign, TrendingUp, Lock,
+  DollarSign, TrendingUp,
   CheckCircle2, ShieldOff, X
 } from 'lucide-react';
 
@@ -34,16 +34,6 @@ const LOCAL_RATES: Record<string, { symbol: string; rate: number; name: string }
   AU: { symbol: 'AUD', rate: 1.55,  name: 'Australian Dollar' },
 };
 
-const COUNTRY_NAMES: Record<string, string> = {
-  KE: 'Kenya', US: 'United States', GB: 'United Kingdom',
-  CA: 'Canada', ZA: 'South Africa', AU: 'Australia',
-  NG: 'Nigeria', GH: 'Ghana', TZ: 'Tanzania', UG: 'Uganda',
-};
-
-function countryName(code: string): string {
-  return COUNTRY_NAMES[code] ?? code;
-}
-
 function formatUsd(usd: number): string {
   return `$${usd.toFixed(2)}`;
 }
@@ -68,28 +58,20 @@ function OfferwallEmbed() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    // Get the user's stable offerwall provider ID from the backend
     fetch(`${API_URL}/offerwall/offers`, { credentials: 'include' })
       .then(r => r.json())
       .then(d => {
-        if (d.success && d.providerId) {
-          setProviderId(d.providerId);
-        } else if (d.providerId) {
-          setProviderId(d.providerId);
-        } else {
-          setError('Unable to load offers. Please try again.');
-        }
+        if (d.providerId) setProviderId(d.providerId);
+        else setError('Unable to load offers. Please try again.');
       })
-      .catch(() => setError('Unable to load offers.'))
+      .catch(() => setError('Unable to load offers. Please try again.'))
       .finally(() => setLoading(false));
   }, []);
 
   if (loading) return (
-    <div className="opp-ow-iframe-wrap">
-      <div className="opp-ow-iframe-loading">
-        <RefreshCw size={20} className="av-spin" />
-        <span>Loading offers...</span>
-      </div>
+    <div className="opp-ow-loading">
+      <RefreshCw size={22} className="av-spin" />
+      <span>Loading offers...</span>
     </div>
   );
 
@@ -104,17 +86,11 @@ function OfferwallEmbed() {
   const iframeSrc = `https://offerwallapi.com/offerwall/${OW_APP_ID}/${encodeURIComponent(providerId)}`;
 
   return (
-    <div className="opp-ow-iframe-wrap">
-      <div className="opp-ow-iframe-notice">
-        <Info size={12} />
-        <span>Offers are region-specific. Rewards are credited automatically after completion is verified by the provider.</span>
-      </div>
+    <div className="opp-ow-frame-outer">
       <iframe
         src={iframeSrc}
-        className="opp-ow-iframe"
-        scrolling="yes"
-        frameBorder="0"
-        allow="notifications"
+        className="opp-ow-frame"
+        allow="clipboard-write"
         title="Avenza Offers"
       />
     </div>
@@ -139,9 +115,7 @@ function SurveyCard({
   onStart: (id: string) => void;
   starting: boolean;
 }) {
-  const eligible = offer.eligible !== false;
-  const surveyCountry = offer.surveyCountry ?? 'US';
-  const userCountry = offer.userCountry ?? 'US';
+  const userCountry = offer.userCountry ?? 'KE';
   const cpiUsd = offer.cpiUsd ?? 0;
   const localStr = formatLocal(cpiUsd, userCountry);
 
@@ -162,18 +136,11 @@ function SurveyCard({
     : 'Answer a short set of questions and earn rewards upon completion.';
 
   return (
-    <article className={`opp-card${!eligible ? ' opp-card-ineligible' : ''}`}>
-      {/* Header row */}
+    <article className="opp-card">
       <div className="opp-card-header">
         <span className="av-badge av-badge-blue">Survey</span>
-        {!eligible && (
-          <span className="opp-ineligible-badge">
-            <Lock size={10} /> Region locked
-          </span>
-        )}
       </div>
 
-      {/* Title */}
       <h3 className="opp-card-title">
         {offer.title && offer.title !== 'Survey opportunity'
           ? offer.title
@@ -182,10 +149,8 @@ function SurveyCard({
             : 'Opinion survey'}
       </h3>
 
-      {/* Description */}
       <p className="opp-card-desc">{description}</p>
 
-      {/* Reward block */}
       <div className="opp-reward-block">
         <div className="opp-reward-primary">
           <Coins size={15} />
@@ -206,53 +171,29 @@ function SurveyCard({
         )}
       </div>
 
-      {/* Meta */}
       <div className="opp-card-meta">
-        {offer.estimatedMinutes ? (
-          <span className="opp-meta-item">
-            <Clock size={12} />
-            ~{offer.estimatedMinutes} min
-          </span>
-        ) : (
-          <span className="opp-meta-item">
-            <Clock size={12} />
-            Time varies
-          </span>
-        )}
+        <span className="opp-meta-item">
+          <Clock size={12} />
+          {offer.estimatedMinutes ? `~${offer.estimatedMinutes} min` : 'Time varies'}
+        </span>
         {offer.category && (
           <span className="opp-meta-item opp-meta-category">{offer.category}</span>
         )}
       </div>
 
-      {/* Ineligible reason or qualification notice */}
-      {!eligible ? (
-        <div className="opp-region-block">
-          <Globe size={13} />
-          <div>
-            <strong>Not available in {countryName(userCountry)}</strong>
-            <p>This survey targets {countryName(surveyCountry)} residents. You can view it but cannot start it from your location.</p>
-          </div>
-        </div>
-      ) : (
-        <div className="opp-card-notice">
-          <Info size={12} />
-          <span>Qualification is determined by the survey provider. Not all users qualify for every survey.</span>
-        </div>
-      )}
+      <div className="opp-card-notice">
+        <Info size={12} />
+        <span>Qualification is determined by the survey provider. Not all users qualify for every survey.</span>
+      </div>
 
       <button
-        className={`opp-card-cta${eligible ? ' av-btn av-btn-primary' : ' av-btn av-btn-secondary opp-cta-locked'}`}
-        onClick={() => eligible && onStart(offer.id)}
-        disabled={starting || !eligible}
-        aria-label={eligible ? `Start ${offer.title ?? 'survey'}` : `Not available in ${countryName(userCountry)}`}
+        className="opp-card-cta av-btn av-btn-primary"
+        onClick={() => onStart(offer.id)}
+        disabled={starting}
       >
-        {starting ? (
-          <><RefreshCw size={14} className="av-spin" /> Opening survey...</>
-        ) : !eligible ? (
-          <><Lock size={14} /> Not available in your region</>
-        ) : (
-          <>Start survey <ArrowUpRight size={14} /></>
-        )}
+        {starting
+          ? <><RefreshCw size={14} className="av-spin" /> Opening survey...</>
+          : <>Start survey <ArrowUpRight size={14} /></>}
       </button>
     </article>
   );
@@ -463,8 +404,6 @@ export default function Opportunities() {
   }
 
   const isRefreshing = tab === 'surveys' ? surveysLoading : owLoading;
-  const eligibleCount = surveys.filter(s => s.eligible !== false).length;
-  const ineligibleCount = surveys.length - eligibleCount;
 
   return (
     <AppShell>
@@ -581,13 +520,7 @@ export default function Opportunities() {
             <>
               <div className="opp-info-bar">
                 <Info size={13} />
-                <span>
-                  {eligibleCount > 0
-                    ? `${eligibleCount} available in your region`
-                    : 'No surveys in your region right now'}
-                  {ineligibleCount > 0 && ` · ${ineligibleCount} from other regions (view only)`}
-                  {' · Rewards credited after provider verification'}
-                </span>
+                <span>{surveys.length} survey{surveys.length !== 1 ? 's' : ''} available · Rewards credited after provider verification</span>
               </div>
               <div className="opp-grid">
                 {surveys.map(offer => (

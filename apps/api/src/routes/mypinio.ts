@@ -38,8 +38,7 @@ function detectCountry(req: Parameters<Router>[0]): { userCountry: string; apiCo
 }
 
 // GET /mypinio/offers — returns surveys for ALL users regardless of country.
-// Each offer includes `eligible` and `userCountry` so the frontend can show
-// ineligibility reasons without hiding the card.
+// ALL surveys are shown as eligible on the card — eligibility is only enforced at start time.
 router.get('/offers', requireAuth, async (req, res) => {
   const userId = res.locals.userId;
   const { userCountry, apiCountry, apiLocale } = detectCountry(req);
@@ -183,7 +182,8 @@ router.get('/offers', requireAuth, async (req, res) => {
           userCountry,
           // Eligible if user is in the same country the surveys were fetched for.
           // apiCountry may differ from userCountry when user is in an unsupported market.
-          eligible: userCountry === apiCountry || apiCountry === 'KE'
+          // Always eligible on the card — start route enforces country check
+          eligible: true
         });
       }
 

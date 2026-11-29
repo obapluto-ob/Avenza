@@ -59,36 +59,11 @@
   box-shadow: var(--shadow-brand);
 }
 
-.opp-card-ineligible {
-  opacity: 0.75;
-  border-style: dashed;
-}
-
-.opp-card-ineligible:hover {
-  border-color: rgba(255,255,255,0.1);
-  transform: none;
-  box-shadow: none;
-}
-
 .opp-card-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-/* ── Ineligible badge ── */
-.opp-ineligible-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: var(--r-full);
-  font-size: 10px;
-  font-weight: 600;
-  background: rgba(245,158,11,0.1);
-  color: #fcd34d;
-  border: 1px solid rgba(245,158,11,0.2);
 }
 
 /* ── Card title ── */
@@ -210,47 +185,11 @@
 
 .opp-card-notice svg { flex-shrink: 0; margin-top: 1px; color: var(--c-text-3); }
 
-/* ── Region block ── */
-.opp-region-block {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px 12px;
-  background: rgba(245,158,11,0.06);
-  border: 1px solid rgba(245,158,11,0.15);
-  border-radius: var(--r-md);
-  font-size: 11px;
-  color: #fcd34d;
-  line-height: 1.5;
-}
-
-.opp-region-block svg { flex-shrink: 0; margin-top: 2px; }
-
-.opp-region-block strong {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  margin-bottom: 2px;
-}
-
-.opp-region-block p {
-  margin: 0;
-  font-size: 11px;
-  color: rgba(252,211,77,0.75);
-  line-height: 1.5;
-}
-
 /* ── CTA button ── */
 .opp-card-cta {
   margin-top: auto;
   width: 100%;
   min-height: 44px;
-}
-
-.opp-cta-locked {
-  opacity: 0.5 !important;
-  cursor: not-allowed !important;
-  pointer-events: none;
 }
 
 /* ── Skeleton card ── */
@@ -403,119 +342,44 @@
   .opp-overlay-actions .av-btn { width: 100%; }
 }
 
-/* ── Offerwall card extras ── */
-.opp-card-featured {
-  border-color: rgba(251,191,36,0.35);
-  background: linear-gradient(160deg, var(--c-surface) 60%, rgba(251,191,36,0.05) 100%);
+/* ── Offerwall iframe ── */
+.opp-ow-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 60px 20px;
+  color: var(--c-text-2);
+  font-size: 14px;
 }
 
-.opp-ow-card {
-  padding: 0;
-  overflow: hidden;
-  gap: 0;
-}
-
-.opp-ow-card .opp-card-header,
-.opp-ow-card .opp-card-title,
-.opp-ow-card .opp-card-desc,
-.opp-ow-card .opp-ow-reward,
-.opp-ow-card .opp-card-meta,
-.opp-ow-card .opp-events,
-.opp-ow-card .opp-card-notice,
-.opp-ow-card .opp-card-cta {
-  margin: 0 16px;
-}
-
-.opp-ow-card .opp-card-header { margin-top: 14px; }
-.opp-ow-card .opp-card-title  { margin-top: 10px; }
-.opp-ow-card .opp-card-desc   { margin-top: 6px; }
-.opp-ow-card .opp-ow-reward   { margin-top: 10px; }
-.opp-ow-card .opp-card-meta   { margin-top: 6px; }
-.opp-ow-card .opp-events      { margin-top: 8px; }
-.opp-ow-card .opp-card-notice { margin-top: 8px; }
-.opp-ow-card .opp-card-cta    { margin: 14px 16px 16px; }
-
-/* Image banner */
-.opp-ow-image-wrap {
+.opp-ow-frame-outer {
+  /* Stretch to fill the remaining viewport below the tabs */
   position: relative;
   width: 100%;
-  height: 110px;
+  /* Use dvh so it fills the screen on mobile too */
+  height: calc(100dvh - 220px);
+  min-height: 500px;
+  border-radius: var(--r-xl);
   overflow: hidden;
-  background: var(--c-surface-2);
+  border: 1px solid var(--c-border);
+  background: var(--c-surface);
 }
 
-.opp-ow-image {
+.opp-ow-frame {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  border: none;
   display: block;
-  transition: transform 0.3s ease;
+  background: transparent;
 }
 
-.opp-ow-card:hover .opp-ow-image {
-  transform: scale(1.04);
-}
-
-.opp-ow-featured-ribbon {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  padding: 3px 9px;
-  background: rgba(251,191,36,0.9);
-  color: #1a1200;
-  font-size: 10px;
-  font-weight: 700;
-  border-radius: var(--r-full);
-  backdrop-filter: blur(4px);
-}
-
-.opp-featured-badge {
-  font-size: 10px;
-  font-weight: 600;
-  color: #fbbf24;
-  margin-left: auto;
-}
-
-.opp-platform-badges {
-  display: flex;
-  gap: 4px;
-  font-size: 13px;
-  margin-left: auto;
-}
-
-/* Reward row */
-.opp-ow-reward {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  background: var(--c-brand-subtle);
-  border: 1px solid rgba(16,185,129,0.15);
-  border-radius: var(--r-lg);
-  flex-wrap: wrap;
-}
-
-.opp-ow-reward-main {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--font-mono);
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--c-brand);
-  flex: 1;
-}
-
-.opp-ow-reward-usd {
-  font-size: 11px;
-  color: var(--c-text-2);
-  font-family: var(--font-mono);
-}
-
-.opp-ow-reward-variable {
-  font-size: 10px;
-  color: var(--c-text-3);
-  font-style: italic;
+@media (max-width: 768px) {
+  .opp-ow-frame-outer {
+    height: calc(100dvh - 200px);
+    min-height: 420px;
+    border-radius: var(--r-lg);
+  }
 }
 
 /* Disqualification notice in overlay */
