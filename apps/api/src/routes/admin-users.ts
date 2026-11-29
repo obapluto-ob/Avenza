@@ -212,6 +212,118 @@ router.get('/fraud', async (req, res) => {
 });
 
 // =========================================================
+// PER-USER PROVIDER AUDIT
+// GET /api/admin/users/:username/audit
+// Full history: OfferwallApi postbacks, MyPinio sessions,
+// wallet transactions — grouped by provider for admin review
+// =========================================================
+
+router.get('/:username/audit', async (req, res) => {
+  const username = req.params.username?.toLowerCase();
+  if (!username || !/^[a-z0-9_]{3,24}$/.test(username)) {
+    res.status(400).json({ success: false, message: 'Invalid username.' });
+    return;
+  }
+
+  try {
+    const userRow = await pool.query(
+      `SELECT id, username, display_name, account_status, created_at
+       FROM public.users WHERE username = $1 LIMIT 1`,
+      [username]
+    );
+    if (userRow.rows.length === 0) {
+      res.status(404).json({ success: false, message: 'User not found.' });
+      return;
+    }
+    const userId = userRow.rows[0].id;
+
+    const [offerwallPostbacks, offerwallClaims, surveySessions, walletTxns, loginSessions] = await Promise.all([
+
+      // OfferwallApi — every postback received for this user
+      pool.query(
+        `SELECT
+           id, provider_transaction_id, offer_id, offer_name,
+           currency_amount, currency_name, payout_usd,
+           status, is_test, processing_status, processing_error,
+           verified_at, verified_payout_usd, created_at
+         FROM public.offerwall_postback_events
+         WHERE user_id = $1
+         ORDER BY created_at DESC`,
+        [userId]
+      ),
+
+      // OfferwallApi — reward claims and their funding/wallet state
+      pool.query(
+        `SELECT
+           id, provider_transaction_id, offer_id, offer_name,
+           currency_amount, currency_name, verified_payout_usd,
+           provider_status, funding_status, wallet_status,
+           credited_at, reversed_at, funds_received_at, created_at
+         FROM public.offerwall_reward_claims
+         WHERE user_id = $1
+         ORDER BY created_at DESC`,
+        [userId]
+      ),
+
+      // MyPinio — survey sessions
+      pool.query(
+        `SELECT
+           id, status, entry_link_generated_at,
+           completed_at, screened_out_at, created_at
+         FROM public.survey_sessions
+         WHERE user_id = $1
+         ORDER BY created_at DESC`,
+        [userId]
+      ),
+
+      // Wallet — all transactions with provider context
+      pool.query(
+        `SELECT
+           id, transaction_type, amount, unit,
+           description, idempotency_key,
+           survey_session_id, offerwall_reward_claim_id,
+           created_at
+         FROM public.wallet_transactions
+         WHERE user_id = $1
+         ORDER BY created_at DESC`,
+        [userId]
+      ),
+
+      // Login sessions for timeline
+      pool.query(
+        `SELECT id, created_at, last_seen_at, expires_at, revoked_at, ip_address
+         FROM public.user_sessions
+         WHERE user_id = $1
+         ORDER BY created_at DESC
+         LIMIT 30`,
+        [userId]
+      ),
+    ]);
+
+    res.json({
+      success: true,
+      user: userRow.rows[0],
+      audit: {
+        offerwall: {
+          postbacks: offerwallPostbacks.rows,
+          claims: offerwallClaims.rows,
+        },
+        mypinio: {
+          sessions: surveySessions.rows,
+        },
+        wallet: {
+          transactions: walletTxns.rows,
+        },
+        sessions: loginSessions.rows,
+      }
+    });
+  } catch (error) {
+    console.error('Admin user audit error:', error);
+    res.status(500).json({ success: false, message: 'Unable to retrieve user audit.' });
+  }
+});
+
+// =========================================================
 // SINGLE USER DETAIL
 // GET /api/admin/users/:username
 // =========================================================

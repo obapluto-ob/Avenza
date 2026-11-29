@@ -4,7 +4,7 @@ import {
   LayoutGrid, RefreshCw, Clock, Coins, ArrowUpRight,
   AlertCircle, Info, Zap, Search, ChevronRight,
   DollarSign, TrendingUp,
-  CheckCircle2, ShieldOff, X, ExternalLink
+  CheckCircle2, ShieldOff, X, ExternalLink, Droplets
 } from 'lucide-react';
 
 import AppShell from '../../components/AppShell';
@@ -16,7 +16,7 @@ import {
 
 import './Opportunities.css';
 
-type Tab = 'surveys' | 'offerwall';
+type Tab = 'surveys' | 'offerwall' | 'faucet';
 
 // Approximate local currency rates vs USD (for display only — not financial).
 const LOCAL_RATES: Record<string, { symbol: string; rate: number; name: string }> = {
@@ -44,6 +44,35 @@ function formatLocal(usd: number, countryCode: string): string | null {
     ? `${rate.symbol} ${(val / 1000).toFixed(1)}k`
     : `${rate.symbol} ${val.toFixed(0)}`;
   return formatted;
+}
+
+// ── Faucet Network tab ──────────────────────────────────────
+
+const FF_REF_URL = 'https://firefaucet.win/ref/1628213';
+
+function FaucetTab() {
+  return (
+    <div className="opp-ow-tab">
+      <div className="opp-ow-tab-icon">💧</div>
+      <h3>Faucet Network</h3>
+      <p>
+        Join our partner faucet network and earn extra rewards daily.
+        Claim from faucets, complete shortlinks, watch videos and more.
+        Free to join — no investment required.
+      </p>
+      <a
+        href={FF_REF_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="av-btn av-btn-primary opp-ow-tab-btn"
+      >
+        Join Faucet Network <ExternalLink size={14} />
+      </a>
+      <p className="opp-ow-tab-note">
+        Rewards are paid directly by the faucet network · Instant access · No deposit needed
+      </p>
+    </div>
+  );
 }
 
 // ── Offerwall tab ──────────────────────────────────────────
@@ -499,6 +528,13 @@ export default function Opportunities() {
           <Search size={14} />
           Offers
         </button>
+        <button
+          className={`av-tab${tab === 'faucet' ? ' active' : ''}`}
+          onClick={() => setTab('faucet')}
+        >
+          <Droplets size={14} />
+          Faucet
+        </button>
       </div>
 
       {/* ── Surveys tab ── */}
@@ -552,6 +588,9 @@ export default function Opportunities() {
 
       {/* ── Offerwall tab ── */}
       {tab === 'offerwall' && <OfferwallTab />}
+
+      {/* ── Faucet tab ── */}
+      {tab === 'faucet' && <FaucetTab />}
     </AppShell>
   );
 }

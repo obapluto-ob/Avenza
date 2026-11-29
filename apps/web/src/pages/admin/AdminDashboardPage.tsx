@@ -59,6 +59,34 @@ interface Claim {
   display_name: string;
 }
 
+interface AuditData {
+  offerwall: {
+    postbacks: { id: string; offer_name: string; payout_usd: string; status: string; processing_status: string; processing_error: string | null; is_test: boolean; created_at: string }[];
+    claims: { id: string; offer_name: string; currency_amount: string; currency_name: string; verified_payout_usd: string; provider_status: string; funding_status: string; wallet_status: string; credited_at: string | null; created_at: string }[];
+  };
+  mypinio: {
+    sessions: { id: string; status: string; completed_at: string | null; screened_out_at: string | null; created_at: string }[];
+  };
+  wallet: {
+    transactions: { id: string; transaction_type: string; amount: string; unit: string; description: string; created_at: string }[];
+  };
+  sessions: { id: string; created_at: string; last_seen_at: string | null; revoked_at: string | null; ip_address: string | null }[];
+}
+
+interface Claim {
+  provider_transaction_id: string;
+  offer_name: string;
+  currency_amount: string;
+  currency_name: string;
+  verified_payout_usd: string;
+  provider_status: string;
+  funding_status: string;
+  wallet_status: string;
+  created_at: string;
+  username: string;
+  display_name: string;
+}
+
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
   const m = Math.floor(diff / 60000);
@@ -109,6 +137,152 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
       textTransform: 'uppercase', color: 'var(--c-text-muted)',
       margin: '0 0 10px',
     }}>{children}</p>
+  );
+}
+
+function UserAuditPanel({ username }: { username: string }) {
+  const [data, setData] = useState<AuditData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [provider, setProvider] = useState<'offerwall' | 'mypinio' | 'wallet' | 'sessions'>('offerwall');
+
+  useEffect(() => {
+    setLoading(true); setError('');
+    fetch(`${API}/admin/users/${username}/audit`, { credentials: 'include' })
+      .then(r => r.json())
+      .then(d => { if (!d.success) throw new Error(d.message); setData(d.audit); })
+      .catch(e => setError(e instanceof Error ? e.message : 'Failed'))
+      .finally(() => setLoading(false));
+  }, [username]);
+
+  if (loading) return <div style={{ padding: 20, textAlign: 'center', color: 'var(--c-text-muted)' }}><RefreshCw size={14} className="av-spin" /></div>;
+  if (error) return <div style={{ color: '#ef4444', fontSize: 12, padding: 12 }}>{error}</div>;
+  if (!data) return null;
+
+  const providerTabs: { id: typeof provider; label: string; count: number }[] = [
+    { id: 'offerwall', label: 'OfferwallApi', count: data.offerwall.postbacks.length },
+    { id: 'mypinio',   label: 'MyPinio',      count: data.mypinio.sessions.length },
+    { id: 'wallet',    label: 'Wallet',       count: data.wallet.transactions.length },
+    { id: 'sessions',  label: 'Logins',       count: data.sessions.length },
+  ];
+
+  return (
+    <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--c-border)' }}>
+      <div style={{ display: 'flex', gap: 4, marginBottom: 12, overflowX: 'auto' }}>
+        {providerTabs.map(pt => (
+          <button key={pt.id} onClick={e => { e.stopPropagation(); setProvider(pt.id); }}
+            style={{
+              background: provider === pt.id ? 'var(--c-accent)' : 'var(--c-surface-2)',
+              color: provider === pt.id ? '#fff' : 'var(--c-text-muted)',
+              border: '1px solid var(--c-border)', borderRadius: 6,
+              padding: '4px 10px', fontSize: 11, fontWeight: 600, cursor: 'pointer',
+              display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap',
+            }}>
+            {pt.label}
+            <span style={{ background: 'rgba(255,255,255,0.2)', borderRadius: 10, padding: '0 5px', fontSize: 10 }}>{pt.count}</span>
+          </button>
+        ))}
+      </div>
+
+      {provider === 'offerwall' && (
+        <div style={{ fontSize: 12 }}>
+          <SectionTitle>Postbacks received ({data.offerwall.postbacks.length})</SectionTitle>
+          {data.offerwall.postbacks.length === 0
+            ? <p style={{ color: 'var(--c-text-muted)', fontSize: 12 }}>No postbacks yet.</p>
+            : data.offerwall.postbacks.map(p => (
+              <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: '1px solid var(--c-border)', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ flex: 1, minWidth: 120 }}>
+                  <span style={{ fontWeight: 600 }}>{p.offer_name || '—'}</span>
+                  {p.is_test && <Badge s="test" color="#f59e0b" />}
+                  {p.processing_error && <div style={{ color: '#ef4444', fontSize: 10, marginTop: 2, fontFamily: 'monospace' }}>{p.processing_error}</div>}
+                </div>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <Badge s={p.status} />
+                  <Badge s={p.processing_status} />
+                  <span style={{ color: 'var(--c-accent)', fontWeight: 700 }}>${Number(p.payout_usd).toFixed(4)}</span>
+                  <span style={{ color: 'var(--c-text-muted)', fontSize: 10 }}>{timeAgo(p.created_at)}</span>
+                </div>
+              </div>
+            ))}
+          <div style={{ marginTop: 12 }}>
+            <SectionTitle>Reward claims ({data.offerwall.claims.length})</SectionTitle>
+            {data.offerwall.claims.length === 0
+              ? <p style={{ color: 'var(--c-text-muted)', fontSize: 12 }}>No claims yet.</p>
+              : data.offerwall.claims.map(c => (
+                <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: '1px solid var(--c-border)', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ flex: 1, minWidth: 120 }}>
+                    <span style={{ fontWeight: 600 }}>{c.offer_name}</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <Badge s={c.provider_status} />
+                    <Badge s={c.funding_status} />
+                    <Badge s={c.wallet_status} />
+                    <span style={{ color: 'var(--c-accent)', fontWeight: 700 }}>{Number(c.currency_amount).toLocaleString()} {c.currency_name}</span>
+                    <span style={{ color: 'var(--c-text-muted)', fontSize: 10 }}>{timeAgo(c.created_at)}</span>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {provider === 'mypinio' && (
+        <div style={{ fontSize: 12 }}>
+          <SectionTitle>Survey sessions ({data.mypinio.sessions.length})</SectionTitle>
+          {data.mypinio.sessions.length === 0
+            ? <p style={{ color: 'var(--c-text-muted)', fontSize: 12 }}>No survey sessions yet.</p>
+            : data.mypinio.sessions.map(s => (
+              <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: '1px solid var(--c-border)', gap: 8 }}>
+                <Badge s={s.status} />
+                <span style={{ color: 'var(--c-text-muted)', fontSize: 10 }}>
+                  {s.completed_at ? `Completed ${timeAgo(s.completed_at)}` :
+                   s.screened_out_at ? `Screened out ${timeAgo(s.screened_out_at)}` :
+                   `Started ${timeAgo(s.created_at)}`}
+                </span>
+              </div>
+            ))}
+        </div>
+      )}
+
+      {provider === 'wallet' && (
+        <div style={{ fontSize: 12 }}>
+          <SectionTitle>Wallet transactions ({data.wallet.transactions.length})</SectionTitle>
+          {data.wallet.transactions.length === 0
+            ? <p style={{ color: 'var(--c-text-muted)', fontSize: 12 }}>No transactions yet.</p>
+            : data.wallet.transactions.map(t => (
+              <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: '1px solid var(--c-border)', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ flex: 1 }}>
+                  <Badge s={t.transaction_type.replace(/_/g, ' ')} />
+                  {t.description && <span style={{ marginLeft: 8, color: 'var(--c-text-muted)', fontSize: 11 }}>{t.description}</span>}
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <span style={{ fontWeight: 700, color: t.transaction_type.includes('credit') ? '#10b981' : '#ef4444' }}>
+                    {t.transaction_type.includes('credit') ? '+' : '-'}{Number(t.amount).toLocaleString()} {t.unit}
+                  </span>
+                  <span style={{ color: 'var(--c-text-muted)', fontSize: 10 }}>{timeAgo(t.created_at)}</span>
+                </div>
+              </div>
+            ))}
+        </div>
+      )}
+
+      {provider === 'sessions' && (
+        <div style={{ fontSize: 12 }}>
+          <SectionTitle>Login sessions ({data.sessions.length})</SectionTitle>
+          {data.sessions.map(s => (
+            <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: '1px solid var(--c-border)', gap: 8 }}>
+              <div>
+                <Badge s={s.revoked_at ? 'revoked' : 'active'} color={s.revoked_at ? '#6b7280' : '#10b981'} />
+                {s.ip_address && <code style={{ marginLeft: 8, fontSize: 10 }}>{s.ip_address}</code>}
+              </div>
+              <div style={{ color: 'var(--c-text-muted)', fontSize: 10 }}>
+                {s.last_seen_at ? `Last seen ${timeAgo(s.last_seen_at)}` : `Created ${timeAgo(s.created_at)}`}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -181,14 +355,7 @@ function UsersTab() {
           </div>
 
           {selected === u.id && (
-            <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--c-border)', fontSize: 12, color: 'var(--c-text-muted)' }}>
-              <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
-                <div><span style={{ color: 'var(--c-text)' }}>User ID:</span> <code style={{ fontSize: 11 }}>{u.id}</code></div>
-                <div><span style={{ color: 'var(--c-text)' }}>Balance:</span> {Number(u.balance).toLocaleString()} {u.unit}</div>
-                <div><span style={{ color: 'var(--c-text)' }}>OW Claims:</span> {u.offerwall_claims} total, {u.offerwall_credited} credited</div>
-                <div><span style={{ color: 'var(--c-text)' }}>Surveys:</span> {u.survey_sessions}</div>
-              </div>
-            </div>
+            <UserAuditPanel username={u.username} />
           )}
         </Card>
       ))}
