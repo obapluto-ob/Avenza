@@ -278,9 +278,9 @@ async function handlePostback(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  // status=1 → credited, status=0 → reversed
+  // status=1 → credited, status=2 → chargeback/reversed
   const isTest    = data.debug === '1';
-  const status    = data.status === '0' ? 'reversed' : 'credited';
+  const status    = data.status === '2' ? 'reversed' : 'credited';
 
   // Resolve Avenza user from stable provider ID.
   const userResult = await pool.query(

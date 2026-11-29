@@ -18,17 +18,28 @@ const API_URL = import.meta.env.VITE_API_URL || '/api';
 
 type Tab = 'surveys' | 'offerwall';
 
-interface OfferwallOffer {
-  offerId: string;
-  offerName: string;
-  description?: string;
-  imageUrl?: string;
-  currencyAmount: number;
-  currencyName: string;
-  payoutUsd: number;
-  offerUrl: string;
-  categories?: string[];
-  platforms?: string[];
+// OfferwallApi feed item shape
+interface FeedItem {
+  type: string;        // ptc | video | shortlink | task | offer
+  id: string;
+  title: string;
+  description: string;
+  reward: number;
+  reward_usd: number;
+  reward_name: string;
+  duration?: number;
+  adMode?: string;
+  url: string | null;
+  image?: string;
+  os?: string[];
+  variable?: boolean;
+  category?: string;
+  featured?: boolean;
+  has_events?: boolean;
+  events?: Array<{ id: string; title: string; reward: string; reward_usd: number }>;
+  proofType?: string;
+  proofHint?: string;
+  targetUrl?: string;
 }
 
 // Approximate local currency rates vs USD (for display only — not financial).
@@ -208,42 +219,122 @@ function SurveyCard({
 
 // ── Offerwall card ───────────────────────────────────────────
 
-function OfferwallCard({ offer }: { offer: OfferwallOffer }) {
-  function handleClick() {
-    const url = new URL(offer.offerUrl);
-    if (url.protocol === 'https:') {
-      window.open(url.toString(), '_blank', 'noopener,noreferrer');
-    }
+const TYPE_LABELS: Record<string, string> = {
+  ptc: 'PTC', video: 'Video', shortlink: 'Shortlink',
+  task: 'Task', offer: 'Offer', survey: 'Survey',
+};
+
+const TYPE_BADGE: Record<string, string> = {
+  ptc: 'av-badge-blue', video: 'av-badge-purple', shortlink: 'av-badge-orange',
+  task: 'av-badge-teal', offer: 'av-badge-green', survey: 'av-badge-blue',
+};
+
+function OfferwallCard({ offer }: { offer: FeedItem }) {
+  const [showDetails, setShowDetails] = useState(false);
+
+  function handleOpen() {
+    if (!offer.url) return;
+    try {
+      const u = new URL(offer.url);
+      if (u.protocol === 'https:') window.open(u.toString(), '_blank', 'noopener,noreferrer');
+    } catch { /* invalid url */ }
   }
 
+  const rewardDisplay = offer.variable
+    ? 'Reward varies'
+    : `${Number(offer.reward).toLocaleString()} ${offer.reward_name}`;
+
+  const usdDisplay = offer.variable || !offer.reward_usd
+    ? null
+    : `$${Number(offer.reward_usd).toFixed(3)}`;
+
+  const typeLabel = TYPE_LABELS[offer.type] ?? offer.type;
+  const badgeClass = TYPE_BADGE[offer.type] ?? 'av-badge-green';
+
   return (
-    <article className="opp-card">
+    <article className={`opp-card${offer.featured ? ' opp-card-featured' : ''}`}>
+      {/* Header */}
       <div className="opp-card-header">
-        <span className="av-badge av-badge-green">Offer</span>
-        <span className="opp-reward-pill">
-          <Coins size={12} />
-          {offer.currencyAmount.toLocaleString()} {offer.currencyName}
-        </span>
+        <span className={`av-badge ${badgeClass}`}>{typeLabel}</span>
+        {offer.featured && <span className="opp-featured-badge">⭐ Featured</span>}
+        {offer.os && offer.os.length > 0 && (
+          <span className="opp-platform-badges">
+            {offer.os.includes('web') && <span title="Web">🌐</span>}
+            {offer.os.includes('android') && <span title="Android">🤖</span>}
+            {offer.os.includes('ios') && <span title="iOS">🍎</span>}
+          </span>
+        )}
       </div>
 
-      <h3 className="opp-card-title">{offer.offerName}</h3>
-
-      {offer.description && (
-        <p className="opp-card-desc">{offer.description}</p>
+      {/* Image */}
+      {offer.image && (
+        <img src={offer.image} alt={offer.title} className="opp-card-image" loading="lazy" />
       )}
 
-      <div className="opp-card-meta">
-        {offer.categories?.slice(0, 2).map(c => (
-          <span key={c} className="opp-meta-item opp-meta-category">{c}</span>
-        ))}
+      {/* Title */}
+      <h3 className="opp-card-title">{offer.title}</h3>
+
+      {/* Description */}
+      <p className="opp-card-desc">{offer.description}</p>
+
+      {/* Reward */}
+      <div className="opp-reward-block">
+        <div className="opp-reward-primary">
+          <Coins size={15} />
+          <span>{rewardDisplay}</span>
+        </div>
+        {usdDisplay && (
+          <div className="opp-reward-usd">
+            <DollarSign size={11} />{usdDisplay}
+          </div>
+        )}
       </div>
+
+      {/* Duration for timed tasks */}
+      {offer.duration && (
+        <div className="opp-card-meta">
+          <span className="opp-meta-item"><Clock size={12} />{offer.duration}s</span>
+          {offer.adMode && <span className="opp-meta-item">{offer.adMode}</span>}
+        </div>
+      )}
+
+      {/* Multi-step events */}
+      {offer.has_events && offer.events && offer.events.length > 0 && (
+        <div className="opp-events">
+          <button className="opp-events-toggle" onClick={() => setShowDetails(v => !v)}>
+            {showDetails ? 'Hide' : 'Show'} {offer.events.length} steps
+            <ChevronRight size={12} style={{ transform: showDetails ? 'rotate(90deg)' : 'none', transition: '0.2s' }} />
+          </button>
+          {showDetails && (
+            <ol className="opp-events-list">
+              {offer.events.map((e, i) => (
+                <li key={e.id}>
+                  <span className="opp-event-num">{i + 1}</span>
+                  <span className="opp-event-title">{e.title}</span>
+                  <span className="opp-event-reward">+{e.reward} pts</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+
+      {/* Task proof hint */}
+      {offer.type === 'task' && offer.proofHint && (
+        <div className="opp-card-notice">
+          <Info size={12} />
+          <span>Proof required: {offer.proofHint}</span>
+        </div>
+      )}
 
       <button
         className="av-btn av-btn-primary opp-card-cta"
-        onClick={handleClick}
-        aria-label={`Open ${offer.offerName}`}
+        onClick={handleOpen}
+        disabled={!offer.url}
+        aria-label={`Open ${offer.title}`}
       >
-        View offer <ExternalLink size={14} />
+        {offer.type === 'task' ? 'View task' : offer.type === 'shortlink' ? 'Open shortlink' : 'Start'}
+        <ExternalLink size={14} />
       </button>
     </article>
   );
@@ -365,7 +456,7 @@ export default function Opportunities() {
   const [surveysLoading, setSurveysLoading] = useState(true);
   const [surveysError, setSurveysError] = useState('');
 
-  const [owOffers, setOwOffers] = useState<OfferwallOffer[]>([]);
+  const [owOffers, setOwOffers] = useState<FeedItem[]>([]);
   const [owLoading, setOwLoading] = useState(false);
   const [owError, setOwError] = useState('');
   const [owLoaded, setOwLoaded] = useState(false);
@@ -397,7 +488,7 @@ export default function Opportunities() {
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.message || 'Unable to load offers.');
-      setOwOffers(data.offers ?? []);
+      setOwOffers(data.items ?? []);
       setOwLoaded(true);
     } catch (err) {
       setOwError(err instanceof Error ? err.message : 'Unable to load offers.');
@@ -565,7 +656,7 @@ export default function Opportunities() {
               </div>
               <div className="opp-grid">
                 {owOffers.map(offer => (
-                  <OfferwallCard key={offer.offerId} offer={offer} />
+                  <OfferwallCard key={`${offer.type}-${offer.id}`} offer={offer} />
                 ))}
               </div>
             </>
