@@ -97,10 +97,12 @@ router.get('/summary', async (_req, res) => {
         totalEarned: Number(row.total_earned),
         totalWithdrawn: Number(row.total_withdrawn),
         pendingRewards: Number(pendingRow.pending_rewards),
+        ptsPerDollar: 100,
+        country: (res.locals.country as string | undefined) ?? null,
         fees: {
           withdrawalFeePercent: 5,
-          minWithdrawalPts: 1000,
-          note: 'A 5% platform fee applies to all withdrawals. Minimum 1,000 pts. Payments via M-Pesa.'
+          minWithdrawalPts: 2500,
+          note: 'A 5% platform fee applies to all withdrawals. Minimum 2,500 pts ($25). Payments via M-Pesa.'
         }
       }
     });
@@ -184,12 +186,12 @@ router.post('/withdraw', async (_req, res) => {
 
     const balance = Number(balanceResult.rows[0].balance);
     const unit = balanceResult.rows[0].unit ?? 'pts';
-    const MIN_WITHDRAWAL = 1000;
+    const MIN_WITHDRAWAL = 2500;
 
     if (balance < MIN_WITHDRAWAL) {
       res.status(400).json({
         success: false,
-        message: `Minimum withdrawal is ${MIN_WITHDRAWAL.toLocaleString()} ${unit}. Your balance is ${balance.toLocaleString()} ${unit}.`
+        message: `Minimum withdrawal is ${MIN_WITHDRAWAL.toLocaleString()} ${unit} ($25.00). Your balance is ${balance.toLocaleString()} ${unit}.`
       });
       return;
     }

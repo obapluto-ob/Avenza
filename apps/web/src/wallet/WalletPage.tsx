@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Wallet, Coins, ArrowDownLeft, ArrowUpRight,
   RefreshCw, AlertCircle, Clock, CheckCircle2,
-  TrendingUp, Info, Sparkles, Send
+  TrendingUp, Info, Sparkles, Send, DollarSign
 } from 'lucide-react';
 
 import AppShell from '../components/AppShell';
@@ -11,12 +11,18 @@ import './Wallet.css';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
+// 100 pts = $1.00  (authoritative rate from backend)
+const DEFAULT_PTS_PER_DOLLAR = 100;
+const MIN_WITHDRAWAL_PTS = 2500;
+
 interface WalletSummary {
   balance: number;
   unit: string;
   totalEarned: number;
   totalWithdrawn: number;
   pendingRewards: number;
+  ptsPerDollar?: number;
+  country?: string | null;
 }
 
 interface Transaction {
@@ -26,6 +32,62 @@ interface Transaction {
   unit: string;
   description: string | null;
   createdAt: string;
+}
+
+// ISO country → { currency code, locale }
+const COUNTRY_CURRENCY: Record<string, { code: string; locale: string }> = {
+  KE: { code: 'KES', locale: 'sw-KE' },
+  NG: { code: 'NGN', locale: 'en-NG' },
+  GH: { code: 'GHS', locale: 'en-GH' },
+  ZA: { code: 'ZAR', locale: 'en-ZA' },
+  UG: { code: 'UGX', locale: 'en-UG' },
+  TZ: { code: 'TZS', locale: 'sw-TZ' },
+  ET: { code: 'ETB', locale: 'am-ET' },
+  EG: { code: 'EGP', locale: 'ar-EG' },
+  MA: { code: 'MAD', locale: 'ar-MA' },
+  IN: { code: 'INR', locale: 'en-IN' },
+  PK: { code: 'PKR', locale: 'ur-PK' },
+  BD: { code: 'BDT', locale: 'bn-BD' },
+  PH: { code: 'PHP', locale: 'en-PH' },
+  ID: { code: 'IDR', locale: 'id-ID' },
+  BR: { code: 'BRL', locale: 'pt-BR' },
+  MX: { code: 'MXN', locale: 'es-MX' },
+  US: { code: 'USD', locale: 'en-US' },
+  GB: { code: 'GBP', locale: 'en-GB' },
+  EU: { code: 'EUR', locale: 'de-DE' },
+};
+
+function detectCountry(): string | null {
+  // Try navigator.language → e.g. "sw-KE" → "KE"
+  const lang = navigator.language ?? '';
+  const parts = lang.split('-');
+  if (parts.length >= 2) {
+    const cc = parts[parts.length - 1].toUpperCase();
+    if (/^[A-Z]{2}$/.test(cc)) return cc;
+  }
+  return null;
+}
+
+function ptsToUsd(pts: number, ptsPerDollar: number): number {
+  return pts / ptsPerDollar;
+}
+
+function fmtUsd(usd: number): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2
+  }).format(usd);
+}
+
+function fmtLocal(usd: number, rate: number, code: string, locale: string): string {
+  const localAmount = usd * rate;
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: 'currency', currency: code,
+      minimumFractionDigits: 0, maximumFractionDigits: 0
+    }).format(localAmount);
+  } catch {
+    return `${code} ${Math.round(localAmount).toLocaleString()}`;
+  }
 }
 
 const TX_META: Record<string, { label: string; sign: '+' | '-'; color: string; icon: string }> = {
@@ -62,6 +124,8 @@ export default function WalletPage() {
   const [withdrawError, setWithdrawError] = useState('');
   const [withdrawSuccess, setWithdrawSuccess] = useState('');
   const [showWithdraw, setShowWithdraw] = useState(false);
+  const [fxRate, setFxRate] = useState<number | null>(null);
+  const [localCurrency, setLocalCurrency] = useState<{ code: string; locale: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -76,7 +140,29 @@ export default function WalletPage() {
         throw new Error((d as { message?: string }).message || 'Unable to load wallet.');
       }
       const summaryData = await summaryRes.json();
-      setSummary(summaryData.summary);
+      const s: WalletSummary = summaryData.summary;
+      setSummary(s);
+
+      // Determine local currency from API country or browser locale
+      const countryCode = s.country ?? detectCountry();
+      const cc = countryCode ? COUNTRY_CURRENCY[countryCode] ?? null : null;
+      setLocalCurrency(cc);
+
+      // Fetch live FX rate if we have a non-USD local currency
+      if (cc && cc.code !== 'USD') {
+        try {
+          const fxRes = await fetch(
+            `https://open.er-api.com/v6/latest/USD`,
+            { signal: AbortSignal.timeout(5000) }
+          );
+          if (fxRes.ok) {
+            const fxData = await fxRes.json() as { rates?: Record<string, number> };
+            const rate = fxData.rates?.[cc.code];
+            if (typeof rate === 'number' && rate > 0) setFxRate(rate);
+          }
+        } catch { /* FX fetch failed — show USD only */ }
+      }
+
       if (txRes.ok) {
         const txData = await txRes.json();
         setTransactions(txData.transactions ?? []);
@@ -89,6 +175,17 @@ export default function WalletPage() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  const ptsPerDollar = summary?.ptsPerDollar ?? DEFAULT_PTS_PER_DOLLAR;
+
+  function ptsLabel(pts: number): string {
+    const usd = ptsToUsd(pts, ptsPerDollar);
+    const usdStr = fmtUsd(usd);
+    if (localCurrency && fxRate && localCurrency.code !== 'USD') {
+      return `${usdStr} · ${fmtLocal(usd, fxRate, localCurrency.code, localCurrency.locale)}`;
+    }
+    return usdStr;
+  }
 
   async function requestWithdrawal() {
     setWithdrawError('');
@@ -148,6 +245,13 @@ export default function WalletPage() {
                 <span className="wlt-hero-unit">{summary.unit}</span>
               </div>
 
+              {/* USD + local currency equivalent */}
+              <div className="wlt-hero-equiv">
+                <DollarSign size={12} />
+                <span>{ptsLabel(summary.balance)}</span>
+                <span className="wlt-hero-rate">· 100 pts = $1.00</span>
+              </div>
+
               {summary.pendingRewards > 0 && (
                 <div className="wlt-hero-pending">
                   <Clock size={12} />
@@ -190,6 +294,7 @@ export default function WalletPage() {
               <div>
                 <span className="wlt-stat-pill-label">Total earned</span>
                 <span className="wlt-stat-pill-val">{summary.totalEarned.toLocaleString()} <em>{summary.unit}</em></span>
+                <span className="wlt-stat-pill-sub">{ptsLabel(summary.totalEarned)}</span>
               </div>
             </div>
             <div className="wlt-stat-pill">
@@ -197,6 +302,7 @@ export default function WalletPage() {
               <div>
                 <span className="wlt-stat-pill-label">Withdrawn</span>
                 <span className="wlt-stat-pill-val">{summary.totalWithdrawn.toLocaleString()} <em>{summary.unit}</em></span>
+                <span className="wlt-stat-pill-sub">{ptsLabel(summary.totalWithdrawn)}</span>
               </div>
             </div>
             <div className="wlt-stat-pill">
@@ -204,6 +310,7 @@ export default function WalletPage() {
               <div>
                 <span className="wlt-stat-pill-label">Pending</span>
                 <span className="wlt-stat-pill-val">{summary.pendingRewards.toLocaleString()} <em>{summary.unit}</em></span>
+                <span className="wlt-stat-pill-sub">{ptsLabel(summary.pendingRewards)}</span>
               </div>
             </div>
           </div>
@@ -248,6 +355,7 @@ export default function WalletPage() {
                             {meta.sign}{tx.amount.toLocaleString()}
                           </span>
                           <span className="wlt-tx-unit">{tx.unit}</span>
+                          <span className="wlt-tx-usd">{ptsLabel(tx.amount)}</span>
                         </div>
                       </div>
                     </div>
@@ -269,21 +377,24 @@ export default function WalletPage() {
 
               <div className="wlt-modal-balance">
                 <Coins size={18} />
-                <span>{summary.balance.toLocaleString()} {summary.unit} available</span>
+                <div className="wlt-modal-balance-inner">
+                  <span>{summary.balance.toLocaleString()} {summary.unit}</span>
+                  <span className="wlt-modal-balance-usd">{ptsLabel(summary.balance)}</span>
+                </div>
               </div>
 
               <div className="wlt-modal-info">
                 <Info size={13} />
                 <p>
-                  Minimum withdrawal: <strong>1,000 pts</strong>. A 5% platform fee applies.
+                  Minimum withdrawal: <strong>2,500 pts ($25.00)</strong>. A 5% platform fee applies.
                   Payments are reviewed and processed manually within 1–3 business days.
                 </p>
               </div>
 
-              {summary.balance < 1000 && (
+              {summary.balance < MIN_WITHDRAWAL_PTS && (
                 <div className="av-alert av-alert-error" style={{ marginTop: 0 }}>
                   <AlertCircle size={15} />
-                  You need at least 1,000 pts to withdraw. Current balance: {summary.balance.toLocaleString()} pts.
+                  You need at least 2,500 pts ($25.00) to withdraw. Current balance: {summary.balance.toLocaleString()} pts ({ptsLabel(summary.balance)}).
                 </div>
               )}
 
@@ -302,7 +413,7 @@ export default function WalletPage() {
                 <button className="av-btn av-btn-secondary" onClick={() => setShowWithdraw(false)} disabled={withdrawing}>
                   Cancel
                 </button>
-                <button className="av-btn av-btn-primary" onClick={requestWithdrawal} disabled={withdrawing || summary.balance < 1000}>
+                <button className="av-btn av-btn-primary" onClick={requestWithdrawal} disabled={withdrawing || summary.balance < MIN_WITHDRAWAL_PTS}>
                   {withdrawing ? (
                     <><RefreshCw size={14} className="av-spin" /> Submitting...</>
                   ) : (
