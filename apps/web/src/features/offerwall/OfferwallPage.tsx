@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, RefreshCw, AlertCircle, ExternalLink,
-  Clock, CheckCircle2, Info, Coins
+  Clock, CheckCircle2, Info, Coins, Smartphone,
+  Link2, PlayCircle, ClipboardList, Zap, Tv
 } from 'lucide-react';
 import AppShell from '../../components/AppShell';
 import '../../styles/design-system.css';
@@ -98,6 +99,43 @@ export default function OfferwallPage() {
           </div>
         </div>
 
+        {/* Earning sources — all sources from OfferwallApi dashboard */}
+        <div className="ow-sources">
+          <p className="ow-sources-title">Available earning sources</p>
+          <div className="ow-sources-grid">
+            {[
+              { icon: <Zap size={15} />,         label: 'Offers',        desc: 'App installs, sign-ups, games' },
+              { icon: <PlayCircle size={15} />,   label: 'PTC / Video',   desc: 'Watch ads and short videos' },
+              { icon: <Tv size={15} />,          label: 'YouTube',       desc: 'Watch YouTube videos for rewards' },
+              { icon: <Link2 size={15} />,        label: 'Shortlinks',    desc: 'Visit shortened URLs to earn' },
+              { icon: <ClipboardList size={15} />,label: 'Tasks',         desc: 'Complete micro-tasks' },
+              { icon: <Coins size={15} />,        label: 'Faucet',        desc: 'Claim small rewards periodically' },
+            ].map(({ icon, label, desc }) => (
+              <div key={label} className="ow-source-card">
+                <span className="ow-source-icon">{icon}</span>
+                <div>
+                  <strong>{label}</strong>
+                  <p>{desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Mobile redirect notice */}
+        <div className="ow-mobile-notice">
+          <Smartphone size={14} />
+          <div>
+            <strong>On mobile?</strong>
+            <p>
+              Some offers (especially PTC/video ads) redirect through multiple pages before reaching the task.
+              This is normal — each redirect is part of the ad network chain.
+              <strong> Stay patient and don't close the tab</strong> until you reach the final destination.
+              If a redirect loops, go back and try a different offer.
+            </p>
+          </div>
+        </div>
+
         {/* Launch */}
         {loading ? (
           <div className="ow-loading">
@@ -110,14 +148,6 @@ export default function OfferwallPage() {
           </div>
         ) : owUrl ? (
           <div className="ow-launch">
-            <div className="ow-launch-types">
-              {[['📱','App installs'],['✍️','Sign-ups'],['🎮','Games'],['📋','Surveys'],['▶️','Videos'],['🔗','Shortlinks']].map(([icon, label]) => (
-                <div key={label} className="ow-launch-type">
-                  <span>{icon}</span>
-                  <span>{label}</span>
-                </div>
-              ))}
-            </div>
             <a
               href={owUrl}
               target="_blank"

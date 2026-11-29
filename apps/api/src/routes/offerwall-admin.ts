@@ -67,6 +67,170 @@ router.get('/claims', async (_req, res) => {
 });
 
 // =========================================================
+// LIST RECENT POSTBACK EVENTS (for debugging)
+// GET /api/admin/offerwall/events
+// =========================================================
+
+router.get('/events', async (_req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT
+         e.id,
+         e.provider_transaction_id,
+         e.offer_name,
+         e.currency_amount,
+         e.currency_name,
+         e.payout_usd,
+         e.status,
+         e.is_test,
+         e.processing_status,
+         e.processing_error,
+         e.created_at,
+         u.username
+       FROM public.offerwall_postback_events e
+       LEFT JOIN public.users u ON u.id = e.user_id
+       ORDER BY e.created_at DESC
+       LIMIT 50`
+    );
+    res.json({ success: true, events: result.rows });
+  } catch (error) {
+    console.error('Offerwall events listing error:', error);
+    res.status(500).json({ success: false, message: 'Unable to retrieve events.' });
+  }
+});
+
+// =========================================================
+// DIRECT-CREDIT A SINGLE CLAIM (one-click admin approval)
+// POST /api/admin/offerwall/claims/:id/credit
+//
+// Creates a synthetic reconciliation, allocates the full
+// payout, confirms it — the DB trigger then auto-credits
+// the user's wallet immediately.
+// =========================================================
+
+router.post('/claims/:id/credit', async (req, res) => {
+  const parsedId = uuidSchema.safeParse(req.params.id);
+  if (!parsedId.success) {
+    res.status(400).json({ success: false, message: 'Invalid claim ID.' });
+    return;
+  }
+
+  const claimId = parsedId.data;
+  const actorId = res.locals.userId as string;
+
+  let client: PoolClient;
+  try {
+    client = await pool.connect();
+  } catch {
+    res.status(503).json({ success: false, message: 'Database unavailable.' });
+    return;
+  }
+
+  try {
+    await client.query('BEGIN');
+
+    // Lock and validate the claim.
+    const claimResult = await client.query(
+      `SELECT id, user_id, currency_amount, currency_name, verified_payout_usd,
+              provider_status, funding_status, wallet_status
+       FROM public.offerwall_reward_claims
+       WHERE id = $1
+       FOR UPDATE`,
+      [claimId]
+    );
+
+    if (claimResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ success: false, message: 'Claim not found.' });
+      return;
+    }
+
+    const claim = claimResult.rows[0];
+
+    if (claim.provider_status !== 'approved') {
+      await client.query('ROLLBACK');
+      res.status(409).json({ success: false, message: 'Claim is not in approved state.' });
+      return;
+    }
+
+    if (claim.funding_status === 'confirmed') {
+      await client.query('ROLLBACK');
+      res.status(409).json({ success: false, message: 'Claim is already funded.' });
+      return;
+    }
+
+    if (claim.wallet_status === 'credited') {
+      await client.query('ROLLBACK');
+      res.status(409).json({ success: false, message: 'Claim is already credited.' });
+      return;
+    }
+
+    // Create a confirmed reconciliation for this single claim.
+    const reconRef = `admin-direct:${claimId}`;
+    const reconResult = await client.query(
+      `INSERT INTO public.offerwall_funding_reconciliations (
+         external_reference, total_amount, status,
+         received_at, confirmed_at, confirmed_by, notes
+       )
+       VALUES ($1, $2, 'confirmed', NOW(), NOW(), $3, 'Admin direct credit')
+       ON CONFLICT (external_reference) DO NOTHING
+       RETURNING id`,
+      [reconRef, claim.verified_payout_usd, actorId]
+    );
+
+    let reconId: string;
+    if (reconResult.rows.length > 0) {
+      reconId = reconResult.rows[0].id;
+    } else {
+      const existing = await client.query(
+        `SELECT id FROM public.offerwall_funding_reconciliations WHERE external_reference = $1`,
+        [reconRef]
+      );
+      reconId = existing.rows[0].id;
+    }
+
+    // Allocate the full payout.
+    await client.query(
+      `INSERT INTO public.offerwall_funding_allocations (
+         reconciliation_id, reward_claim_id, allocated_amount_usd
+       )
+       VALUES ($1, $2, $3)
+       ON CONFLICT (reconciliation_id, reward_claim_id) DO NOTHING`,
+      [reconId, claimId, claim.verified_payout_usd]
+    );
+
+    // Directly set funding_status=confirmed + funds_received_at.
+    // The offerwall_reward_claim_auto_credit trigger fires here
+    // and inserts the wallet_transaction + sets wallet_status=credited.
+    await client.query(
+      `UPDATE public.offerwall_reward_claims
+       SET funding_status = 'confirmed',
+           funds_received_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $1
+         AND funding_status <> 'confirmed'`,
+      [claimId]
+    );
+
+    await client.query('COMMIT');
+
+    res.json({
+      success: true,
+      message: 'Claim credited to user wallet.'
+    });
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch { /* ignore */ }
+    console.error('Offerwall direct credit error:', error);
+    res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Unable to credit claim.'
+    });
+  } finally {
+    client.release();
+  }
+});
+
+// =========================================================
 // CREATE DRAFT RECONCILIATION
 // POST /api/admin/offerwall/reconciliations
 // =========================================================

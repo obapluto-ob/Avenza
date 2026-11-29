@@ -151,42 +151,7 @@
   font-size: 14px;
 }
 
-/* Launch card */
-.ow-launch {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  padding: 24px;
-  background: var(--c-surface);
-  border: 1px solid var(--c-border);
-  border-radius: var(--r-xl);
-  text-align: center;
-}
-
-.ow-launch-types {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  width: 100%;
-}
-
-.ow-launch-type {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 10px 6px;
-  background: var(--c-surface-2);
-  border: 1px solid var(--c-border);
-  border-radius: var(--r-lg);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--c-text-2);
-}
-
-.ow-launch-type span:first-child { font-size: 20px; line-height: 1; }
-
+/* Launch card — see bottom of file for updated version */
 .ow-launch-btn {
   width: 100%;
   max-width: 260px;
@@ -215,6 +180,104 @@
 
 .ow-min-notice strong { color: var(--c-text); }
 
+/* Earning sources grid */
+.ow-sources {
+  padding: 16px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-xl);
+}
+
+.ow-sources-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--c-text-2);
+  margin: 0 0 12px;
+}
+
+.ow-sources-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.ow-source-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+}
+
+.ow-source-icon {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--c-brand-subtle);
+  border-radius: var(--r-md);
+  color: var(--c-brand);
+}
+
+.ow-source-card strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--c-text);
+  margin-bottom: 2px;
+}
+
+.ow-source-card p {
+  font-size: 11px;
+  color: var(--c-text-2);
+  margin: 0;
+  line-height: 1.4;
+}
+
+/* Mobile redirect notice */
+.ow-mobile-notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  background: rgba(245,158,11,0.06);
+  border: 1px solid rgba(245,158,11,0.2);
+  border-radius: var(--r-lg);
+  font-size: 12px;
+  color: var(--c-text-2);
+  line-height: 1.6;
+}
+
+.ow-mobile-notice svg { flex-shrink: 0; margin-top: 2px; color: #f59e0b; }
+
+.ow-mobile-notice strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-text);
+  margin-bottom: 4px;
+}
+
+.ow-mobile-notice p { margin: 0; }
+
+/* Launch card — simplified (no type grid) */
+.ow-launch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 24px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-xl);
+  text-align: center;
+}
+
 @media (max-width: 480px) {
-  .ow-launch-types { grid-template-columns: repeat(3, 1fr); }
+  .ow-sources-grid { grid-template-columns: 1fr; }
 }

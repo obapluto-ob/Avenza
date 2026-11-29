@@ -46,6 +46,7 @@ import OfferwallPage from './features/offerwall/OfferwallPage';
 import WalletPage from './wallet/WalletPage';
 import ProfilePage from './profile/ProfilePage';
 import RecoverPage from './features/auth/components/RecoverPage';
+import AdminOfferwallPage from './pages/admin/AdminOfferwallPage';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -1465,6 +1466,15 @@ function AppRoutes() {
         element={
           <RequireAuth>
             <ProfilePage />
+          </RequireAuth>
+        }
+      />
+
+      <Route
+        path="/admin/offerwall"
+        element={
+          <RequireAuth>
+            <AdminOfferwallPage />
           </RequireAuth>
         }
       />
