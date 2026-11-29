@@ -92,11 +92,37 @@ app.get('/api/health/database', async (_req, res) => {
 // RATE LIMITING
 // =========================================================
 
-// Strict limit on passkey ceremony endpoints — prevents
-// challenge flooding and username enumeration at scale.
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 20,
+// Registration: 5 attempts per 15 min per IP — prevents account farming.
+const registerLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many registration attempts. Please wait and try again.' }
+});
+
+// Login: 10 attempts per 5 min per IP — passkey ceremonies are fast.
+const loginLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many sign-in attempts. Please wait a few minutes.' }
+});
+
+// Recovery: 5 attempts per 30 min — recovery codes are sensitive.
+const recoveryLimiter = rateLimit({
+  windowMs: 30 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many recovery attempts. Please wait 30 minutes.' }
+});
+
+// General auth actions (add passkey, regen codes): 10 per 15 min.
+const authActionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, message: 'Too many requests. Please wait and try again.' }
@@ -106,7 +132,10 @@ const authLimiter = rateLimit({
 // AUTHENTICATION ROUTES
 // =========================================================
 
-app.use('/api/auth', authLimiter, authRouter);
+app.use('/api/auth/register', registerLimiter, authRouter);
+app.use('/api/auth/login', loginLimiter, authRouter);
+app.use('/api/auth/recover', recoveryLimiter, authRouter);
+app.use('/api/auth', authActionLimiter, authRouter);
 app.use('/api/auth', sessionRouter);
 
 // =========================================================

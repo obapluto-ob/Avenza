@@ -37,6 +37,15 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  overflow: hidden;
+  border: 2px solid rgba(16,185,129,0.3);
+}
+
+.prf-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
 }
 
 .prf-identity-info {
@@ -257,7 +266,6 @@
 }
 
 .prf-recovery-copy {
-  align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -273,6 +281,13 @@
 }
 
 .prf-recovery-copy:hover { background: rgba(245,158,11,0.18); }
+.prf-recovery-copy:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.prf-recovery-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 
 /* ── Regen confirm ── */
 .prf-regen-confirm {
@@ -337,4 +352,79 @@
     height: 48px;
     font-size: 1.25rem;
   }
+}
+
+/* ── Recovery verify gate (regen flow) ── */
+.prf-recovery-verify {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(245,158,11,0.15);
+  border-radius: var(--r-md);
+}
+
+.prf-recovery-verify-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #f59e0b;
+  margin: 0;
+}
+
+.prf-recovery-verify-inputs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.prf-recovery-verify-inputs input {
+  flex: 1;
+  min-width: 120px;
+  height: 36px;
+  padding: 0 10px;
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
+  color: var(--c-text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 1px;
+  outline: none;
+}
+
+.prf-recovery-verify-inputs input:focus {
+  border-color: var(--c-brand);
+}
+
+.prf-recovery-verify-error {
+  font-size: 11px;
+  color: #fca5a5;
+  margin: 0;
+}
+
+.prf-recovery-verify-btn {
+  align-self: flex-start;
+}
+
+.prf-recovery-verify-hint {
+  font-size: 10px;
+  color: var(--c-text-3);
+  margin: 0;
+}
+
+.prf-recovery-verified {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--c-success-bg);
+  border: 1px solid rgba(16,185,129,0.2);
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-success);
 }

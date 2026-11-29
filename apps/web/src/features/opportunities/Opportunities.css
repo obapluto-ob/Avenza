@@ -405,8 +405,68 @@
 
 /* ── Offerwall card extras ── */
 .opp-card-featured {
-  border-color: rgba(251,191,36,0.3);
-  background: linear-gradient(135deg, var(--c-surface) 0%, rgba(251,191,36,0.04) 100%);
+  border-color: rgba(251,191,36,0.35);
+  background: linear-gradient(160deg, var(--c-surface) 60%, rgba(251,191,36,0.05) 100%);
+}
+
+.opp-ow-card {
+  padding: 0;
+  overflow: hidden;
+  gap: 0;
+}
+
+.opp-ow-card .opp-card-header,
+.opp-ow-card .opp-card-title,
+.opp-ow-card .opp-card-desc,
+.opp-ow-card .opp-ow-reward,
+.opp-ow-card .opp-card-meta,
+.opp-ow-card .opp-events,
+.opp-ow-card .opp-card-notice,
+.opp-ow-card .opp-card-cta {
+  margin: 0 16px;
+}
+
+.opp-ow-card .opp-card-header { margin-top: 14px; }
+.opp-ow-card .opp-card-title  { margin-top: 10px; }
+.opp-ow-card .opp-card-desc   { margin-top: 6px; }
+.opp-ow-card .opp-ow-reward   { margin-top: 10px; }
+.opp-ow-card .opp-card-meta   { margin-top: 6px; }
+.opp-ow-card .opp-events      { margin-top: 8px; }
+.opp-ow-card .opp-card-notice { margin-top: 8px; }
+.opp-ow-card .opp-card-cta    { margin: 14px 16px 16px; }
+
+/* Image banner */
+.opp-ow-image-wrap {
+  position: relative;
+  width: 100%;
+  height: 110px;
+  overflow: hidden;
+  background: var(--c-surface-2);
+}
+
+.opp-ow-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.3s ease;
+}
+
+.opp-ow-card:hover .opp-ow-image {
+  transform: scale(1.04);
+}
+
+.opp-ow-featured-ribbon {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 9px;
+  background: rgba(251,191,36,0.9);
+  color: #1a1200;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: var(--r-full);
+  backdrop-filter: blur(4px);
 }
 
 .opp-featured-badge {
@@ -423,14 +483,56 @@
   margin-left: auto;
 }
 
-.opp-card-image {
-  width: 100%;
-  height: 80px;
-  object-fit: contain;
-  border-radius: var(--r-md);
-  background: var(--c-surface-2);
-  padding: 8px;
+/* Reward row */
+.opp-ow-reward {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--c-brand-subtle);
+  border: 1px solid rgba(16,185,129,0.15);
+  border-radius: var(--r-lg);
+  flex-wrap: wrap;
 }
+
+.opp-ow-reward-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--c-brand);
+  flex: 1;
+}
+
+.opp-ow-reward-usd {
+  font-size: 11px;
+  color: var(--c-text-2);
+  font-family: var(--font-mono);
+}
+
+.opp-ow-reward-variable {
+  font-size: 10px;
+  color: var(--c-text-3);
+  font-style: italic;
+}
+
+/* Disqualification notice in overlay */
+.opp-overlay-disq-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  background: rgba(245,158,11,0.07);
+  border: 1px solid rgba(245,158,11,0.18);
+  border-radius: var(--r-md);
+  font-size: 12px;
+  color: #fcd34d;
+  line-height: 1.5;
+}
+
+.opp-overlay-disq-notice svg { flex-shrink: 0; margin-top: 1px; }
 
 /* ── Multi-step events ── */
 .opp-events {

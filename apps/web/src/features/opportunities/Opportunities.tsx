@@ -241,7 +241,7 @@ function OfferwallCard({ offer }: { offer: FeedItem }) {
   }
 
   const rewardDisplay = offer.variable
-    ? 'Reward varies'
+    ? 'Variable reward'
     : `${Number(offer.reward).toLocaleString()} ${offer.reward_name}`;
 
   const usdDisplay = offer.variable || !offer.reward_usd
@@ -251,12 +251,29 @@ function OfferwallCard({ offer }: { offer: FeedItem }) {
   const typeLabel = TYPE_LABELS[offer.type] ?? offer.type;
   const badgeClass = TYPE_BADGE[offer.type] ?? 'av-badge-green';
 
+  const ctaLabel = {
+    task: 'View task',
+    shortlink: 'Open link',
+    video: 'Watch & earn',
+    ptc: 'View ad',
+    offer: 'Start offer',
+    survey: 'Take survey',
+  }[offer.type] ?? 'Start';
+
   return (
-    <article className={`opp-card${offer.featured ? ' opp-card-featured' : ''}`}>
+    <article className={`opp-card opp-ow-card${offer.featured ? ' opp-card-featured' : ''}`}>
+      {/* Image banner */}
+      {offer.image && (
+        <div className="opp-ow-image-wrap">
+          <img src={offer.image} alt={offer.title} className="opp-ow-image" loading="lazy" />
+          {offer.featured && <span className="opp-ow-featured-ribbon">⭐ Featured</span>}
+        </div>
+      )}
+
       {/* Header */}
       <div className="opp-card-header">
         <span className={`av-badge ${badgeClass}`}>{typeLabel}</span>
-        {offer.featured && <span className="opp-featured-badge">⭐ Featured</span>}
+        {!offer.image && offer.featured && <span className="opp-featured-badge">⭐ Featured</span>}
         {offer.os && offer.os.length > 0 && (
           <span className="opp-platform-badges">
             {offer.os.includes('web') && <span title="Web">🌐</span>}
@@ -266,35 +283,33 @@ function OfferwallCard({ offer }: { offer: FeedItem }) {
         )}
       </div>
 
-      {/* Image */}
-      {offer.image && (
-        <img src={offer.image} alt={offer.title} className="opp-card-image" loading="lazy" />
-      )}
-
       {/* Title */}
       <h3 className="opp-card-title">{offer.title}</h3>
 
       {/* Description */}
-      <p className="opp-card-desc">{offer.description}</p>
+      {offer.description && (
+        <p className="opp-card-desc">{offer.description}</p>
+      )}
 
       {/* Reward */}
-      <div className="opp-reward-block">
-        <div className="opp-reward-primary">
-          <Coins size={15} />
+      <div className="opp-ow-reward">
+        <div className="opp-ow-reward-main">
+          <Coins size={14} />
           <span>{rewardDisplay}</span>
         </div>
         {usdDisplay && (
-          <div className="opp-reward-usd">
-            <DollarSign size={11} />{usdDisplay}
-          </div>
+          <span className="opp-ow-reward-usd">{usdDisplay}</span>
+        )}
+        {offer.variable && (
+          <span className="opp-ow-reward-variable">Earn more per step</span>
         )}
       </div>
 
-      {/* Duration for timed tasks */}
-      {offer.duration && (
+      {/* Duration / adMode */}
+      {(offer.duration || offer.adMode) && (
         <div className="opp-card-meta">
-          <span className="opp-meta-item"><Clock size={12} />{offer.duration}s</span>
-          {offer.adMode && <span className="opp-meta-item">{offer.adMode}</span>}
+          {offer.duration && <span className="opp-meta-item"><Clock size={11} />{offer.duration}s</span>}
+          {offer.adMode && <span className="opp-meta-item opp-meta-category">{offer.adMode}</span>}
         </div>
       )}
 
@@ -311,7 +326,7 @@ function OfferwallCard({ offer }: { offer: FeedItem }) {
                 <li key={e.id}>
                   <span className="opp-event-num">{i + 1}</span>
                   <span className="opp-event-title">{e.title}</span>
-                  <span className="opp-event-reward">+{e.reward} pts</span>
+                  <span className="opp-event-reward">+{e.reward}</span>
                 </li>
               ))}
             </ol>
@@ -331,10 +346,9 @@ function OfferwallCard({ offer }: { offer: FeedItem }) {
         className="av-btn av-btn-primary opp-card-cta"
         onClick={handleOpen}
         disabled={!offer.url}
-        aria-label={`Open ${offer.title}`}
+        aria-label={`${ctaLabel}: ${offer.title}`}
       >
-        {offer.type === 'task' ? 'View task' : offer.type === 'shortlink' ? 'Open shortlink' : 'Start'}
-        <ExternalLink size={14} />
+        {ctaLabel} <ExternalLink size={13} />
       </button>
     </article>
   );
@@ -391,17 +405,22 @@ function SurveyFlowOverlay({
           <div className="opp-step">
             <span className="opp-step-num">2</span>
             <div>
-              <strong>Qualification check</strong>
-              <p>The provider screens participants. If you don't qualify, you'll be returned here — no reward is lost.</p>
+              <strong>Qualification screening</strong>
+              <p>Most surveys screen participants first. <strong style={{color:'var(--c-text)'}}>Not qualifying is normal</strong> — you'll be returned here immediately with no penalty.</p>
             </div>
           </div>
           <div className="opp-step">
             <span className="opp-step-num">3</span>
             <div>
-              <strong>Reward pending approval</strong>
+              <strong>Reward after verification</strong>
               <p>Completed surveys go through provider verification before your balance updates. This can take minutes to hours.</p>
             </div>
           </div>
+        </div>
+
+        <div className="opp-overlay-disq-notice">
+          <AlertCircle size={13} />
+          <span>Most users don't qualify for every survey — this is expected. Keep trying others to earn.</span>
         </div>
 
         {error && (

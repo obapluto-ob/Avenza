@@ -7,7 +7,7 @@ import {
   UserRound, ShieldCheck, LogOut, ChevronRight,
   FileText, HelpCircle, Mail,
   CheckCircle2, LoaderCircle, Key, Coins,
-  AlertTriangle, RefreshCw, PlusCircle, Fingerprint
+  AlertTriangle, RefreshCw, PlusCircle, Fingerprint, Download
 } from 'lucide-react';
 
 import { useCookieSettings } from '../components/cookie-consent/CookieSettingsContext';
@@ -39,7 +39,13 @@ export default function ProfilePage() {
   const [regenLoading, setRegenLoading] = useState(false);
   const [newCodes, setNewCodes] = useState<string[]>([]);
   const [codesCopied, setCodesCopied] = useState(false);
+  const [codesDownloaded, setCodesDownloaded] = useState(false);
   const [regenError, setRegenError] = useState('');
+  // Verify gate for regen codes
+  const [regenVerifyIndices, setRegenVerifyIndices] = useState<[number, number]>([0, 1]);
+  const [regenVerifyInputs, setRegenVerifyInputs] = useState(['', '']);
+  const [regenVerifyError, setRegenVerifyError] = useState('');
+  const [regenVerified, setRegenVerified] = useState(false);
 
   // Add passkey
   const [addPasskeyLoading, setAddPasskeyLoading] = useState(false);
@@ -79,9 +85,20 @@ export default function ProfilePage() {
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.message || 'Failed to generate codes.');
-      setNewCodes(data.recoveryCodes);
+      const codes = data.recoveryCodes as string[];
+      setNewCodes(codes);
       setCodesRemaining(8);
       setShowRegenConfirm(false);
+      setCodesDownloaded(false);
+      setCodesCopied(false);
+      setRegenVerified(false);
+      setRegenVerifyInputs(['', '']);
+      setRegenVerifyError('');
+      // Pick 2 random indices to verify
+      const a = Math.floor(Math.random() * 8);
+      let b = Math.floor(Math.random() * 7);
+      if (b >= a) b++;
+      setRegenVerifyIndices([a, b]);
     } catch (err) {
       setRegenError(err instanceof Error ? err.message : 'Something went wrong.');
     } finally {
@@ -94,6 +111,40 @@ export default function ProfilePage() {
       setCodesCopied(true);
       setTimeout(() => setCodesCopied(false), 2500);
     }).catch(() => {});
+  }
+
+  function downloadNewCodes() {
+    if (!user) return;
+    const text = [
+      'Avenza Recovery Codes',
+      '======================',
+      'Keep these codes safe. Each can only be used once.',
+      '',
+      ...newCodes.map((c, i) => `${i + 1}. ${c}`),
+      '',
+      `Generated: ${new Date().toISOString()}`,
+      `Account: @${user.username}`,
+    ].join('\n');
+    const blob = new Blob([text], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'avenza-recovery-codes.txt';
+    a.click();
+    URL.revokeObjectURL(url);
+    setCodesDownloaded(true);
+  }
+
+  function handleRegenVerify() {
+    setRegenVerifyError('');
+    const normalize = (s: string) => s.replace(/[-\s]/g, '').toUpperCase();
+    const ok0 = normalize(regenVerifyInputs[0]) === normalize(newCodes[regenVerifyIndices[0]]);
+    const ok1 = normalize(regenVerifyInputs[1]) === normalize(newCodes[regenVerifyIndices[1]]);
+    if (ok0 && ok1) {
+      setRegenVerified(true);
+    } else {
+      setRegenVerifyError('One or both codes are incorrect. Check your saved codes and try again.');
+    }
   }
 
   async function handleAddPasskey() {
@@ -146,6 +197,8 @@ export default function ProfilePage() {
   const initial = user.displayName.charAt(0).toUpperCase();
   const codesLow = codesRemaining !== null && codesRemaining <= 2;
   const codesNone = codesRemaining === 0;
+  // DiceBear avatar URL — deterministic per username, always looks great
+  const avatarUrl = `https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(user.username)}&backgroundColor=0d1220&radius=50`;
 
   return (
     <AppShell>
@@ -153,7 +206,9 @@ export default function ProfilePage() {
 
         {/* Identity card */}
         <div className="prf-identity av-card">
-          <div className="prf-avatar">{initial}</div>
+          <div className="prf-avatar">
+            <img src={avatarUrl} alt={initial} className="prf-avatar-img" />
+          </div>
           <div className="prf-identity-info">
             <h1 className="prf-name">{user.displayName}</h1>
             <span className="prf-username">@{user.username}</span>
@@ -274,9 +329,57 @@ export default function ProfilePage() {
                     <code key={code} className="prf-recovery-code">{code}</code>
                   ))}
                 </div>
-                <button className="prf-recovery-copy" onClick={copyNewCodes}>
-                  {codesCopied ? <><CheckCircle2 size={13} /> Copied!</> : 'Copy all codes'}
-                </button>
+                <div className="prf-recovery-actions">
+                  <button className="prf-recovery-copy" onClick={downloadNewCodes}>
+                    {codesDownloaded ? <><CheckCircle2 size={13} /> Downloaded</> : <><Download size={13} /> Download .txt</>}
+                  </button>
+                  <button className="prf-recovery-copy" onClick={copyNewCodes}>
+                    {codesCopied ? <><CheckCircle2 size={13} /> Copied!</> : 'Copy all'}
+                  </button>
+                </div>
+
+                {/* Verify gate */}
+                {!regenVerified ? (
+                  <div className="prf-recovery-verify">
+                    <p className="prf-recovery-verify-title">
+                      <ShieldCheck size={12} />
+                      Confirm you've saved them — enter codes #{regenVerifyIndices[0] + 1} and #{regenVerifyIndices[1] + 1}:
+                    </p>
+                    <div className="prf-recovery-verify-inputs">
+                      <input
+                        type="text"
+                        placeholder={`Code #${regenVerifyIndices[0] + 1}`}
+                        value={regenVerifyInputs[0]}
+                        maxLength={20}
+                        onChange={e => setRegenVerifyInputs([e.target.value.toUpperCase(), regenVerifyInputs[1]])}
+                      />
+                      <input
+                        type="text"
+                        placeholder={`Code #${regenVerifyIndices[1] + 1}`}
+                        value={regenVerifyInputs[1]}
+                        maxLength={20}
+                        onChange={e => setRegenVerifyInputs([regenVerifyInputs[0], e.target.value.toUpperCase()])}
+                      />
+                    </div>
+                    {regenVerifyError && (
+                      <p className="prf-recovery-verify-error">{regenVerifyError}</p>
+                    )}
+                    <button
+                      className="prf-recovery-copy prf-recovery-verify-btn"
+                      onClick={handleRegenVerify}
+                      disabled={!regenVerifyInputs[0].trim() || !regenVerifyInputs[1].trim()}
+                    >
+                      Verify I've saved them
+                    </button>
+                    {!(codesCopied || codesDownloaded) && (
+                      <p className="prf-recovery-verify-hint">Download or copy your codes first.</p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="prf-recovery-verified">
+                    <CheckCircle2 size={13} /> Codes verified — you're protected!
+                  </div>
+                )}
               </div>
             )}
 
