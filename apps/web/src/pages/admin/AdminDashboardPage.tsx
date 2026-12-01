@@ -74,20 +74,6 @@ interface AuditData {
   sessions: { id: string; created_at: string; last_seen_at: string | null; revoked_at: string | null; ip_address: string | null }[];
 }
 
-interface Claim {
-  provider_transaction_id: string;
-  offer_name: string;
-  currency_amount: string;
-  currency_name: string;
-  verified_payout_usd: string;
-  provider_status: string;
-  funding_status: string;
-  wallet_status: string;
-  created_at: string;
-  username: string;
-  display_name: string;
-}
-
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
   const m = Math.floor(diff / 60000);
@@ -586,6 +572,117 @@ interface WithdrawalRequest {
   current_balance: number;
 }
 
+function OfferwallTab() {
+  const [claims, setClaims] = useState<Claim[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [crediting, setCrediting] = useState<string | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const r = await fetch(`${API}/admin/offerwall/claims`, { credentials: 'include' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.message);
+      setClaims(d.claims);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed');
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function credit(id: string) {
+    setCrediting(id); setResult(null);
+    try {
+      const r = await fetch(`${API}/admin/offerwall/claims/${id}/credit`, { method: 'POST', credentials: 'include' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.message);
+      setResult({ ok: true, msg: d.message });
+      setClaims(prev => prev.filter(c => c.id !== id));
+    } catch (e) {
+      setResult({ ok: false, msg: e instanceof Error ? e.message : 'Failed' });
+    } finally { setCrediting(null); }
+  }
+
+  if (loading) return <div style={{ textAlign: 'center', padding: 40, color: 'var(--c-text-muted)' }}><RefreshCw size={18} className="av-spin" /></div>;
+  if (error) return <div style={{ color: '#ef4444', display: 'flex', gap: 8, padding: 16 }}><AlertCircle size={14} />{error}</div>;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {result && (
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 10,
+          background: result.ok ? '#10b98122' : '#ef444422',
+          border: `1px solid ${result.ok ? '#10b98144' : '#ef444444'}`,
+          borderRadius: 10, padding: '10px 14px', fontSize: 13,
+          color: result.ok ? '#10b981' : '#ef4444',
+        }}>
+          {result.ok ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+          {result.msg}
+        </div>
+      )}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span style={{ fontSize: 12, color: 'var(--c-text-muted)' }}>{claims.length} pending claims</span>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <a href="https://offerwallapi.com/dashboard" target="_blank" rel="noopener noreferrer"
+            style={{ fontSize: 11, color: 'var(--c-accent)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <ExternalLink size={11} /> OW Dashboard
+          </a>
+          <button onClick={load} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-text-muted)' }}>
+            <RefreshCw size={13} />
+          </button>
+        </div>
+      </div>
+      {claims.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: 48, color: 'var(--c-text-muted)' }}>
+          <CheckCircle2 size={28} style={{ marginBottom: 10, color: '#10b981' }} />
+          <p style={{ margin: 0, fontWeight: 600 }}>No pending claims</p>
+        </div>
+      ) : claims.map(c => (
+        <Card key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 180 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+              <span style={{ fontWeight: 700, fontSize: 13 }}>{c.display_name}</span>
+              <span style={{ color: 'var(--c-text-muted)', fontSize: 11 }}>@{c.username}</span>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 6 }}>{c.offer_name}</div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <Badge s={c.funding_status} />
+              <Badge s={c.wallet_status} />
+              <span style={{ fontSize: 11, color: 'var(--c-text-muted)', display: 'flex', alignItems: 'center', gap: 3 }}>
+                <Clock size={10} /> {timeAgo(c.created_at)}
+              </span>
+            </div>
+          </div>
+          <div style={{ textAlign: 'right', minWidth: 100 }}>
+            <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--c-accent)' }}>
+              {Number(c.currency_amount).toLocaleString()} {c.currency_name}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--c-text-muted)' }}>${Number(c.verified_payout_usd).toFixed(4)} USD</div>
+          </div>
+          <button
+            onClick={() => credit(c.id)}
+            disabled={crediting === c.id}
+            style={{
+              background: crediting === c.id ? 'var(--c-border)' : '#10b981',
+              color: '#fff', border: 'none', borderRadius: 8,
+              padding: '8px 16px', fontSize: 12, fontWeight: 700,
+              cursor: crediting === c.id ? 'not-allowed' : 'pointer',
+              display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap',
+            }}
+          >
+            {crediting === c.id
+              ? <><RefreshCw size={12} className="av-spin" /> Crediting...</>
+              : <><CheckCircle2 size={12} /> Credit User</>}
+          </button>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
 function WithdrawalsTab() {
   const [requests, setRequests] = useState<WithdrawalRequest[]>([]);
   const [loading, setLoading] = useState(true);
@@ -825,117 +922,6 @@ function WithdrawalsTab() {
     </div>
   );
 }
-
-  const [claims, setClaims] = useState<Claim[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [crediting, setCrediting] = useState<string | null>(null);
-  const [result, setResult] = useState<{ ok: boolean; msg: string } | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true); setError('');
-    try {
-      const r = await fetch(`${API}/admin/offerwall/claims`, { credentials: 'include' });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.message);
-      setClaims(d.claims);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed');
-    } finally { setLoading(false); }
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
-
-  async function credit(id: string) {
-    setCrediting(id); setResult(null);
-    try {
-      const r = await fetch(`${API}/admin/offerwall/claims/${id}/credit`, { method: 'POST', credentials: 'include' });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.message);
-      setResult({ ok: true, msg: d.message });
-      setClaims(prev => prev.filter(c => c.id !== id));
-    } catch (e) {
-      setResult({ ok: false, msg: e instanceof Error ? e.message : 'Failed' });
-    } finally { setCrediting(null); }
-  }
-
-  if (loading) return <div style={{ textAlign: 'center', padding: 40, color: 'var(--c-text-muted)' }}><RefreshCw size={18} className="av-spin" /></div>;
-  if (error) return <div style={{ color: '#ef4444', display: 'flex', gap: 8, padding: 16 }}><AlertCircle size={14} />{error}</div>;
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {result && (
-        <div style={{
-          display: 'flex', alignItems: 'center', gap: 10,
-          background: result.ok ? '#10b98122' : '#ef444422',
-          border: `1px solid ${result.ok ? '#10b98144' : '#ef444444'}`,
-          borderRadius: 10, padding: '10px 14px', fontSize: 13,
-          color: result.ok ? '#10b981' : '#ef4444',
-        }}>
-          {result.ok ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
-          {result.msg}
-        </div>
-      )}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: 12, color: 'var(--c-text-muted)' }}>{claims.length} pending claims</span>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <a href="https://offerwallapi.com/dashboard" target="_blank" rel="noopener noreferrer"
-            style={{ fontSize: 11, color: 'var(--c-accent)', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <ExternalLink size={11} /> OW Dashboard
-          </a>
-          <button onClick={load} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-text-muted)' }}>
-            <RefreshCw size={13} />
-          </button>
-        </div>
-      </div>
-      {claims.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: 48, color: 'var(--c-text-muted)' }}>
-          <CheckCircle2 size={28} style={{ marginBottom: 10, color: '#10b981' }} />
-          <p style={{ margin: 0, fontWeight: 600 }}>No pending claims</p>
-        </div>
-      ) : claims.map(c => (
-        <Card key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-          <div style={{ flex: 1, minWidth: 180 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-              <span style={{ fontWeight: 700, fontSize: 13 }}>{c.display_name}</span>
-              <span style={{ color: 'var(--c-text-muted)', fontSize: 11 }}>@{c.username}</span>
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 6 }}>{c.offer_name}</div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-              <Badge s={c.funding_status} />
-              <Badge s={c.wallet_status} />
-              <span style={{ fontSize: 11, color: 'var(--c-text-muted)', display: 'flex', alignItems: 'center', gap: 3 }}>
-                <Clock size={10} /> {timeAgo(c.created_at)}
-              </span>
-            </div>
-          </div>
-          <div style={{ textAlign: 'right', minWidth: 100 }}>
-            <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--c-accent)' }}>
-              {Number(c.currency_amount).toLocaleString()} {c.currency_name}
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--c-text-muted)' }}>${Number(c.verified_payout_usd).toFixed(4)} USD</div>
-          </div>
-          <button
-            onClick={() => credit(c.id)}
-            disabled={crediting === c.id}
-            style={{
-              background: crediting === c.id ? 'var(--c-border)' : '#10b981',
-              color: '#fff', border: 'none', borderRadius: 8,
-              padding: '8px 16px', fontSize: 12, fontWeight: 700,
-              cursor: crediting === c.id ? 'not-allowed' : 'pointer',
-              display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap',
-            }}
-          >
-            {crediting === c.id
-              ? <><RefreshCw size={12} className="av-spin" /> Crediting...</>
-              : <><CheckCircle2 size={12} /> Credit User</>}
-          </button>
-        </Card>
-      ))}
-    </div>
-  );
-}
-
 const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
   { id: 'users',       label: 'Users',         icon: Users       },
   { id: 'activity',   label: 'Activity',       icon: Activity    },
