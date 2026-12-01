@@ -124,6 +124,7 @@ export default function WalletPage() {
   const [withdrawError, setWithdrawError] = useState('');
   const [withdrawSuccess, setWithdrawSuccess] = useState('');
   const [showWithdraw, setShowWithdraw] = useState(false);
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [fxRate, setFxRate] = useState<number | null>(null);
   const [localCurrency, setLocalCurrency] = useState<{ code: string; locale: string } | null>(null);
 
@@ -196,11 +197,12 @@ export default function WalletPage() {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ phoneNumber: phoneNumber.trim() || undefined }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.message || 'Withdrawal request failed.');
       setWithdrawSuccess(data.message || 'Withdrawal request submitted.');
+      setPhoneNumber('');
       setShowWithdraw(false);
       void load();
     } catch (err) {
@@ -387,8 +389,23 @@ export default function WalletPage() {
                 <Info size={13} />
                 <p>
                   Minimum withdrawal: <strong>2,500 pts ($25.00)</strong>. A 5% platform fee applies.
-                  Payments are reviewed and processed manually within 1–3 business days.
+                  Payments are reviewed and processed manually within 1–3 business days via M-Pesa.
                 </p>
+              </div>
+
+              <div className="av-field" style={{ marginTop: 4 }}>
+                <label className="av-label" htmlFor="wlt-phone">M-Pesa phone number <span style={{ color: 'var(--c-text-3)', fontWeight: 400 }}>(optional)</span></label>
+                <input
+                  id="wlt-phone"
+                  className="av-input"
+                  type="tel"
+                  placeholder="e.g. +254712345678"
+                  value={phoneNumber}
+                  maxLength={20}
+                  disabled={withdrawing}
+                  onChange={e => setPhoneNumber(e.target.value)}
+                />
+                <span className="av-hint">Leave blank if your number is already on your profile.</span>
               </div>
 
               {summary.balance < MIN_WITHDRAWAL_PTS && (

@@ -214,6 +214,8 @@ router.get('/fraud', async (req, res) => {
 // =========================================================
 // PER-USER PROVIDER AUDIT
 // GET /api/admin/users/:username/audit
+// NOTE: must be registered BEFORE /:username to avoid
+// Express matching 'audit' as the username param.
 // Full history: OfferwallApi postbacks, MyPinio sessions,
 // wallet transactions — grouped by provider for admin review
 // =========================================================
@@ -268,8 +270,8 @@ router.get('/:username/audit', async (req, res) => {
       // MyPinio — survey sessions
       pool.query(
         `SELECT
-           id, status, entry_link_generated_at,
-           completed_at, screened_out_at, created_at
+           id, status, started_at,
+           completed_at, screenout_reason, created_at
          FROM public.survey_sessions
          WHERE user_id = $1
          ORDER BY created_at DESC`,
@@ -326,6 +328,7 @@ router.get('/:username/audit', async (req, res) => {
 // =========================================================
 // SINGLE USER DETAIL
 // GET /api/admin/users/:username
+// NOTE: must be registered AFTER /:username/audit
 // =========================================================
 
 router.get('/:username', async (req, res) => {

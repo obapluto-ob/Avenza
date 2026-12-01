@@ -158,7 +158,7 @@ router.get('/transactions', async (req, res) => {
 // Submits a withdrawal request (M-Pesa, manual processing).
 // =========================================================
 
-router.post('/withdraw', async (_req, res) => {
+router.post('/withdraw', async (req, res) => {
   const userId = res.locals.userId as string;
 
   try {
@@ -198,10 +198,9 @@ router.post('/withdraw', async (_req, res) => {
 
     // Check for an existing pending withdrawal request.
     const existingResult = await pool.query(
-      `SELECT id FROM public.wallet_transactions
+      `SELECT id FROM public.withdrawal_requests
        WHERE user_id = $1
-         AND transaction_type = 'withdrawal_debit'
-         AND created_at > NOW() - INTERVAL '24 hours'
+         AND status = 'pending'
        LIMIT 1`,
       [userId]
     );
@@ -209,27 +208,27 @@ router.post('/withdraw', async (_req, res) => {
     if (existingResult.rowCount && existingResult.rowCount > 0) {
       res.status(409).json({
         success: false,
-        message: 'You already have a withdrawal request in the last 24 hours. Please wait for it to be processed.'
+        message: 'You already have a pending withdrawal request. Please wait for it to be reviewed before submitting another.'
       });
       return;
     }
 
-    // Log the withdrawal request as a security event for admin review.
-    // Actual debit happens when admin processes it.
+    // Validate phone number if provided.
+    const phoneNumber = typeof req.body?.phoneNumber === 'string'
+      ? req.body.phoneNumber.trim() || null
+      : null;
+
+    // Create the withdrawal request record.
     await pool.query(
-      `INSERT INTO public.security_events (
-         user_id, event_type, metadata, ip_address
-       ) VALUES ($1, 'withdrawal_requested', $2::jsonb, $3)`,
-      [
-        userId,
-        JSON.stringify({ balance, unit }),
-        null
-      ]
+      `INSERT INTO public.withdrawal_requests (
+         user_id, requested_amount, unit, payment_method, phone_number
+       ) VALUES ($1, $2, $3, 'mpesa', $4)`,
+      [userId, balance, unit, phoneNumber]
     );
 
     res.status(200).json({
       success: true,
-      message: `Withdrawal request submitted for ${balance.toLocaleString()} ${unit}. Your request will be reviewed and processed within 1–3 business days.`
+      message: `Withdrawal request submitted for ${balance.toLocaleString()} ${unit} ($${(balance / 100).toFixed(2)}). Your request will be reviewed and processed within 1–3 business days via M-Pesa.`
     });
   } catch (error) {
     console.error('Withdrawal request error:', error);

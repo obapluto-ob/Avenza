@@ -1,14 +1,15 @@
 import { useEffect, useState, useCallback } from 'react';
 import {
   Users, Activity, ShieldAlert, Coins, RefreshCw,
-  AlertCircle, CheckCircle2, Clock, ExternalLink, ChevronRight
+  AlertCircle, CheckCircle2, Clock, ExternalLink, ChevronRight,
+  Send, X
 } from 'lucide-react';
 import AppShell from '../../components/AppShell';
 import '../../styles/design-system.css';
 
 const API = import.meta.env.VITE_API_URL || '/api';
 
-type Tab = 'users' | 'activity' | 'fraud' | 'offerwall';
+type Tab = 'users' | 'activity' | 'fraud' | 'offerwall' | 'withdrawals';
 
 interface UserRow {
   id: string;
@@ -65,7 +66,7 @@ interface AuditData {
     claims: { id: string; offer_name: string; currency_amount: string; currency_name: string; verified_payout_usd: string; provider_status: string; funding_status: string; wallet_status: string; credited_at: string | null; created_at: string }[];
   };
   mypinio: {
-    sessions: { id: string; status: string; completed_at: string | null; screened_out_at: string | null; created_at: string }[];
+    sessions: { id: string; status: string; completed_at: string | null; screenout_reason: string | null; started_at: string | null; created_at: string }[];
   };
   wallet: {
     transactions: { id: string; transaction_type: string; amount: string; unit: string; description: string; created_at: string }[];
@@ -236,8 +237,9 @@ function UserAuditPanel({ username }: { username: string }) {
                 <Badge s={s.status} />
                 <span style={{ color: 'var(--c-text-muted)', fontSize: 10 }}>
                   {s.completed_at ? `Completed ${timeAgo(s.completed_at)}` :
-                   s.screened_out_at ? `Screened out ${timeAgo(s.screened_out_at)}` :
-                   `Started ${timeAgo(s.created_at)}`}
+                   s.screenout_reason ? `Screened out · ${s.screenout_reason}` :
+                   s.started_at ? `Started ${timeAgo(s.started_at)}` :
+                   `Created ${timeAgo(s.created_at)}`}
                 </span>
               </div>
             ))}
@@ -564,7 +566,266 @@ function FraudTab() {
   );
 }
 
-function OfferwallTab() {
+interface WithdrawalRequest {
+  id: string;
+  status: 'pending' | 'approved' | 'rejected';
+  requested_amount: number;
+  unit: string;
+  payment_method: string;
+  phone_number: string | null;
+  fee_amount: number | null;
+  net_amount: number | null;
+  review_note: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  user_id: string;
+  username: string;
+  display_name: string;
+  reviewed_by_username: string | null;
+  reviewed_by_name: string | null;
+  current_balance: number;
+}
+
+function WithdrawalsTab() {
+  const [requests, setRequests] = useState<WithdrawalRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending');
+  const [acting, setActing] = useState<string | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [noteModal, setNoteModal] = useState<{ id: string; action: 'approve' | 'reject' } | null>(null);
+  const [note, setNote] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const r = await fetch(`${API}/admin/withdrawals?status=${statusFilter}`, { credentials: 'include' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.message);
+      setRequests(d.requests);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed');
+    } finally { setLoading(false); }
+  }, [statusFilter]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function act(id: string, action: 'approve' | 'reject', reviewNote: string) {
+    setActing(id); setResult(null);
+    try {
+      const r = await fetch(`${API}/admin/withdrawals/${id}/${action}`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note: reviewNote || undefined })
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.message);
+      setResult({ ok: true, msg: d.message });
+      setRequests(prev => prev.filter(req => req.id !== id));
+    } catch (e) {
+      setResult({ ok: false, msg: e instanceof Error ? e.message : 'Failed' });
+    } finally { setActing(null); setNoteModal(null); setNote(''); }
+  }
+
+  const pendingCount = requests.filter(r => r.status === 'pending').length;
+
+  if (loading) return <div style={{ textAlign: 'center', padding: 40, color: 'var(--c-text-muted)' }}><RefreshCw size={18} className="av-spin" /></div>;
+  if (error) return <div style={{ color: '#ef4444', display: 'flex', gap: 8, padding: 16 }}><AlertCircle size={14} />{error}</div>;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+
+      {/* Note / confirm modal */}
+      {noteModal && (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 300,
+          background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24
+        }}>
+          <div style={{
+            background: 'var(--c-surface-2)', border: '1px solid var(--c-border)',
+            borderRadius: 16, padding: 24, width: '100%', maxWidth: 420,
+            display: 'flex', flexDirection: 'column', gap: 14
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>
+                {noteModal.action === 'approve' ? '✅ Approve withdrawal' : '❌ Reject withdrawal'}
+              </h3>
+              <button onClick={() => { setNoteModal(null); setNote(''); }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-text-3)' }}>
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--c-text-2)' }}>
+              {noteModal.action === 'approve'
+                ? 'This will debit the full balance from the user\'s wallet. Confirm you have sent the M-Pesa payment.'
+                : 'The user\'s balance will not be affected. Provide a reason so the user understands.'}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--c-text-2)' }}>
+                Note {noteModal.action === 'reject' ? '(recommended)' : '(optional)'}
+              </label>
+              <textarea
+                value={note}
+                onChange={e => setNote(e.target.value)}
+                placeholder={noteModal.action === 'approve' ? 'e.g. Sent via M-Pesa' : 'e.g. Unverified phone number'}
+                maxLength={500}
+                rows={3}
+                style={{
+                  background: 'var(--c-surface)', border: '1px solid var(--c-border)',
+                  borderRadius: 8, padding: '10px 12px', color: 'var(--c-text)',
+                  fontSize: 13, resize: 'vertical', outline: 'none', fontFamily: 'inherit'
+                }}
+              />
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                onClick={() => { setNoteModal(null); setNote(''); }}
+                style={{
+                  flex: 1, padding: '10px 0', borderRadius: 8, border: '1px solid var(--c-border)',
+                  background: 'var(--c-surface-3)', color: 'var(--c-text)', fontSize: 13,
+                  fontWeight: 600, cursor: 'pointer'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => act(noteModal.id, noteModal.action, note)}
+                disabled={acting === noteModal.id}
+                style={{
+                  flex: 1, padding: '10px 0', borderRadius: 8, border: 'none',
+                  background: noteModal.action === 'approve' ? '#10b981' : '#ef4444',
+                  color: '#fff', fontSize: 13, fontWeight: 700,
+                  cursor: acting === noteModal.id ? 'not-allowed' : 'pointer',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6
+                }}
+              >
+                {acting === noteModal.id
+                  ? <><RefreshCw size={12} className="av-spin" /> Processing...</>
+                  : noteModal.action === 'approve' ? 'Confirm Approve' : 'Confirm Reject'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {result && (
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 10,
+          background: result.ok ? '#10b98122' : '#ef444422',
+          border: `1px solid ${result.ok ? '#10b98144' : '#ef444444'}`,
+          borderRadius: 10, padding: '10px 14px', fontSize: 13,
+          color: result.ok ? '#10b981' : '#ef4444'
+        }}>
+          {result.ok ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+          {result.msg}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 4 }}>
+          {(['pending', 'approved', 'rejected', 'all'] as const).map(s => (
+            <button key={s} onClick={() => setStatusFilter(s)}
+              style={{
+                padding: '5px 12px', borderRadius: 6, border: '1px solid var(--c-border)',
+                background: statusFilter === s ? 'var(--c-surface-3)' : 'none',
+                color: statusFilter === s ? 'var(--c-text)' : 'var(--c-text-3)',
+                fontSize: 11, fontWeight: 600, cursor: 'pointer', textTransform: 'capitalize'
+              }}
+            >
+              {s}{s === 'pending' && pendingCount > 0 ? ` (${pendingCount})` : ''}
+            </button>
+          ))}
+        </div>
+        <button onClick={load} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-text-3)' }}>
+          <RefreshCw size={13} />
+        </button>
+      </div>
+
+      {requests.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: 48, color: 'var(--c-text-3)' }}>
+          <CheckCircle2 size={28} style={{ marginBottom: 10, color: '#10b981' }} />
+          <p style={{ margin: 0, fontWeight: 600 }}>No {statusFilter === 'all' ? '' : statusFilter} requests</p>
+        </div>
+      ) : requests.map(req => (
+        <Card key={req.id}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+            <img
+              src={`https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(req.username)}&backgroundColor=0d1220&radius=50`}
+              alt="" style={{ width: 36, height: 36, borderRadius: '50%', flexShrink: 0 }}
+            />
+            <div style={{ flex: 1, minWidth: 160 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3, flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: 700, fontSize: 14 }}>{req.display_name}</span>
+                <span style={{ color: 'var(--c-text-3)', fontSize: 11 }}>@{req.username}</span>
+                <Badge s={req.status} color={req.status === 'approved' ? '#10b981' : req.status === 'rejected' ? '#ef4444' : '#f59e0b'} />
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--c-text-3)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <Clock size={10} /> Requested {timeAgo(req.created_at)}
+                </span>
+                {req.phone_number && (
+                  <span>📱 {req.phone_number}</span>
+                )}
+                {req.reviewed_at && (
+                  <span>Reviewed {timeAgo(req.reviewed_at)} by @{req.reviewed_by_username}</span>
+                )}
+              </div>
+              {req.review_note && (
+                <div style={{ marginTop: 6, fontSize: 11, color: 'var(--c-text-2)', fontStyle: 'italic' }}>
+                  Note: {req.review_note}
+                </div>
+              )}
+            </div>
+            <div style={{ textAlign: 'right', minWidth: 120 }}>
+              <div style={{ fontWeight: 700, fontSize: 16, color: '#10b981' }}>
+                {req.requested_amount.toLocaleString()} {req.unit}
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--c-text-3)' }}>
+                Balance now: {req.current_balance.toLocaleString()}
+              </div>
+              {req.net_amount !== null && (
+                <div style={{ fontSize: 11, color: 'var(--c-text-2)', marginTop: 2 }}>
+                  Net: {req.net_amount.toLocaleString()} · Fee: {req.fee_amount?.toLocaleString()}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {req.status === 'pending' && (
+            <div style={{ display: 'flex', gap: 8, marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--c-border)' }}>
+              <button
+                onClick={() => { setNoteModal({ id: req.id, action: 'approve' }); setNote(''); }}
+                disabled={acting === req.id}
+                style={{
+                  flex: 1, padding: '9px 0', borderRadius: 8, border: 'none',
+                  background: '#10b981', color: '#fff', fontSize: 12, fontWeight: 700,
+                  cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6
+                }}
+              >
+                <CheckCircle2 size={13} /> Approve & Debit
+              </button>
+              <button
+                onClick={() => { setNoteModal({ id: req.id, action: 'reject' }); setNote(''); }}
+                disabled={acting === req.id}
+                style={{
+                  flex: 1, padding: '9px 0', borderRadius: 8,
+                  border: '1px solid rgba(239,68,68,0.3)',
+                  background: 'rgba(239,68,68,0.08)', color: '#fca5a5',
+                  fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6
+                }}
+              >
+                <X size={13} /> Reject
+              </button>
+            </div>
+          )}
+        </Card>
+      ))}
+    </div>
+  );
+}
+
   const [claims, setClaims] = useState<Claim[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -676,10 +937,11 @@ function OfferwallTab() {
 }
 
 const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
-  { id: 'users',    label: 'Users',          icon: Users       },
-  { id: 'activity', label: 'Activity',       icon: Activity    },
-  { id: 'fraud',    label: 'Fraud Signals',  icon: ShieldAlert },
-  { id: 'offerwall',label: 'OW Claims',      icon: Coins       },
+  { id: 'users',       label: 'Users',         icon: Users       },
+  { id: 'activity',   label: 'Activity',       icon: Activity    },
+  { id: 'fraud',      label: 'Fraud Signals',  icon: ShieldAlert },
+  { id: 'offerwall',  label: 'OW Claims',      icon: Coins       },
+  { id: 'withdrawals',label: 'Withdrawals',    icon: Send        },
 ];
 
 export default function AdminDashboardPage() {
@@ -716,10 +978,11 @@ export default function AdminDashboardPage() {
           ))}
         </div>
 
-        {tab === 'users'     && <UsersTab />}
-        {tab === 'activity'  && <ActivityTab />}
-        {tab === 'fraud'     && <FraudTab />}
-        {tab === 'offerwall' && <OfferwallTab />}
+        {tab === 'users'       && <UsersTab />}
+        {tab === 'activity'    && <ActivityTab />}
+        {tab === 'fraud'       && <FraudTab />}
+        {tab === 'offerwall'   && <OfferwallTab />}
+        {tab === 'withdrawals' && <WithdrawalsTab />}
       </div>
     </AppShell>
   );
